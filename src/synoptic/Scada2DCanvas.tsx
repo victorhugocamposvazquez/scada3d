@@ -1345,7 +1345,11 @@ export function Scada2DCanvas() {
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
-    zoomBy(e.deltaY < 0 ? 1.14 : 0.88, e.clientX, e.clientY);
+    const rawDelta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    // MacBook trackpads emit many small deltaY events; pinch-to-zoom sets ctrlKey=true
+    const sensitivity = e.ctrlKey ? 0.01 : 0.0024;
+    const factor = Math.max(0.88, Math.min(1.14, Math.exp(-rawDelta * sensitivity)));
+    zoomBy(factor, e.clientX, e.clientY);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
