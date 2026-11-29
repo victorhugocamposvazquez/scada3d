@@ -2,13 +2,16 @@ import { create } from 'zustand';
 import { CAMERA_PRESETS, createInitialAssets, INITIAL_EVENTS } from '../data/defaultPlant';
 import type {
   AlarmEvent,
+  AssetType,
   CameraPresetId,
   CameraTargetState,
   ChamberAsset,
   CompressorAsset,
   CondenserAsset,
+  CustomPipeConnection,
   GlbModelConfig,
   Lens3D,
+  PipeKind,
   PlantAsset,
   ScenarioId,
   SubsystemKey,
@@ -20,6 +23,7 @@ export type InspectorTab = 'plant' | 'asset' | 'ai' | 'alarms';
 
 interface PlantStoreState {
   assets: PlantAsset[];
+  customPipes: CustomPipeConnection[];
   events: AlarmEvent[];
   selectedId: string;
   hoveredId: string | null;
@@ -99,6 +103,24 @@ interface PlantStoreState {
   // GLB Runtime Override
   setGlbOverride: (assetId: string, config: GlbModelConfig | null) => void;
 
+  // Constructor (2D <-> 3D Plant Builder)
+  addAsset: (kind: AssetType, pos?: [number, number, number]) => string;
+  updateAssetLayout: (
+    id: string,
+    patch: {
+      name?: string;
+      zone?: string;
+      pos?: [number, number, number];
+      model?: string;
+      refrigerant?: string;
+    }
+  ) => void;
+  removeAsset: (id: string) => void;
+  addCustomPipe: (fromId: string, toId: string, kind: PipeKind) => void;
+  removeCustomPipe: (pipeId: string) => void;
+  importPlantJson: (raw: string) => { ok: boolean; error?: string };
+  resetPlantToDefault: () => void;
+
   // Simulation Tick (called at ~2Hz for React/UI + 60Hz animation uses simTime ref or store)
   tickSimulation: (dt: number) => void;
 }
@@ -112,6 +134,7 @@ let evtCounter = 10;
 
 export const usePlantStore = create<PlantStoreState>((set, get) => ({
   assets: createInitialAssets(),
+  customPipes: [],
   events: INITIAL_EVENTS,
   selectedId: 'COMP-01',
   hoveredId: null,
@@ -406,6 +429,210 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
       }
       return { glbOverrides: next };
     }),
+
+  addAsset: (kind, pos) => {
+    const state = get();
+    const prefixMap: Record<AssetType, string> = {
+      compressor: 'COMP',
+      vessel: 'SEP',
+      condenser: 'COND',
+      chamber: 'CAM',
+      tunnel: 'TUN'
+    };
+    const prefix = prefixMap[kind];
+    let n = 1;
+    while (state.assets.some((a) => a.id === `${prefix}-${String(n).padStart(2, '0')}`)) {
+      n++;
+    }
+    const id = `${prefix}-${String(n).padStart(2, '0')}`;
+    const offsetIdx = state.assets.length % 5;
+    const defaultPos: [number, number, number] = pos ?? [
+      Number((-6 + offsetIdx * 2.5).toFixed(1)),
+      0,
+      Number((kind === 'condenser' ? -6 : kind === 'chamber' || kind === 'tunnel' ? 4 : -1.5).toFixed(1))
+    ];
+
+    let created: PlantAsset;
+    if (kind === 'compressor') {
+      created = {
+        id,
+        tag: id,
+        name: `Compresor Tornillo ${id}`,
+        zone: 'Sala de Máquinas',
+        subsystem: 'compressors',
+        type: 'compressor',
+        model: 'Mycom N200VLD',
+        refrigerant: 'NH₃ (R-717)',
+        status: 'ok',
+        pos: defaultPos,
+        size: [3.4, 1.8, 1.8],
+        history: [62, 63, 62, 64, 63, 64, 65, 64, 63, 64, 64, 64],
+        running: true,
+        vfd: 64,
+        powerKw: 68,
+        suctionBar: 1.85,
+        dischargeBar: 11.4,
+        dischargeTemp: 74,
+        oilTemp: 49,
+        hours: 120
+      };
+    } else if (kind === 'vessel') {
+      created = {
+        id,
+        tag: id,
+        name: `Separador / Recipiente ${id}`,
+        zone: 'Sala de Máquinas',
+        subsystem: 'vessels',
+        type: 'vessel',
+        model: 'ASME VIII Div.1',
+        refrigerant: 'NH₃ (R-717)',
+        status: 'ok',
+        pos: defaultPos,
+        size: [2.2, 2.2, 3.8],
+        history: [56, 56, 57, 56, 56, 57, 56, 56, 56, 56, 56, 56],
+        levelPct: 56,
+        pressureBar: 1.85,
+        temp: -18.5,
+        pumpRunning: true
+      };
+    } else if (kind === 'condenser') {
+      created = {
+        id,
+        tag: id,
+        name: `Condensador Evaporativo ${id}`,
+        zone: 'Cubierta Condensadores',
+        subsystem: 'condensers',
+        type: 'condenser',
+        model: 'BAC VXC-480',
+        refrigerant: 'NH₃ (R-717)',
+        status: 'ok',
+        pos: defaultPos,
+        size: [3.8, 3.1, 2.5],
+        history: [29.8, 29.9, 30.0, 29.8, 29.9, 30.1, 30.0, 29.9, 30.0, 30.0, 29.9, 30.0],
+        running: true,
+        fanVfd: 72,
+        outletTemp: 30.0,
+        approachK: 4.5,
+        foulingPct: 8,
+        sprayPumpOn: true
+      };
+    } else if (kind === 'tunnel') {
+      created = {
+        id,
+        tag: id,
+        name: `Túnel Congelación ${id}`,
+        zone: 'Zona Cámaras',
+        subsystem: 'chambers',
+        type: 'tunnel',
+        model: 'Blast Freezer -38°C',
+        refrigerant: 'CO₂ / NH₃',
+        status: 'ok',
+        pos: defaultPos,
+        size: [10.4, 3.2, 3.4],
+        history: [-38.0, -37.9, -38.1, -38.0, -37.8, -38.0, -38.1, -38.0, -37.9, -38.0, -38.0, -38.0],
+        temp: -38.0,
+        setpoint: -38.0,
+        humidity: 78,
+        doorOpen: false,
+        defrost: false,
+        evapFansPct: 95
+      };
+    } else {
+      created = {
+        id,
+        tag: id,
+        name: `Cámara Frigorífica ${id}`,
+        zone: 'Zona Cámaras',
+        subsystem: 'chambers',
+        type: 'chamber',
+        model: 'Panel PIR 180mm',
+        refrigerant: 'NH₃ Bombeado',
+        status: 'ok',
+        pos: defaultPos,
+        size: [4.8, 3.1, 4.4],
+        history: [-21.5, -21.6, -21.4, -21.5, -21.6, -21.5, -21.4, -21.5, -21.6, -21.5, -21.5, -21.5],
+        temp: -21.5,
+        setpoint: -22.0,
+        humidity: 86,
+        doorOpen: false,
+        defrost: false,
+        evapFansPct: 85
+      };
+    }
+
+    set((s) => ({
+      assets: [...s.assets, created],
+      selectedId: id
+    }));
+    return id;
+  },
+
+  updateAssetLayout: (id, patch) =>
+    set((s) => ({
+      assets: s.assets.map((a) => (a.id === id ? { ...a, ...patch } : a))
+    })),
+
+  removeAsset: (id) =>
+    set((s) => {
+      const nextAssets = s.assets.filter((a) => a.id !== id);
+      const nextPipes = s.customPipes.filter((p) => p.fromId !== id && p.toId !== id);
+      const nextSelected =
+        s.selectedId === id ? (nextAssets[0]?.id ?? '') : s.selectedId;
+      return {
+        assets: nextAssets,
+        customPipes: nextPipes,
+        selectedId: nextSelected
+      };
+    }),
+
+  addCustomPipe: (fromId, toId, kind) =>
+    set((s) => {
+      if (fromId === toId) return s;
+      const exists = s.customPipes.some(
+        (p) =>
+          ((p.fromId === fromId && p.toId === toId) || (p.fromId === toId && p.toId === fromId)) &&
+          p.kind === kind
+      );
+      if (exists) return s;
+      return {
+        customPipes: [
+          ...s.customPipes,
+          { id: `PIPE-${Date.now()}-${Math.floor(Math.random() * 999)}`, fromId, toId, kind }
+        ]
+      };
+    }),
+
+  removeCustomPipe: (pipeId) =>
+    set((s) => ({
+      customPipes: s.customPipes.filter((p) => p.id !== pipeId)
+    })),
+
+  importPlantJson: (raw) => {
+    try {
+      const parsed = JSON.parse(raw) as { assets?: PlantAsset[]; customPipes?: CustomPipeConnection[] };
+      if (!Array.isArray(parsed.assets) || parsed.assets.length === 0) {
+        return { ok: false, error: 'El JSON debe incluir un array "assets" no vacío.' };
+      }
+      set({
+        assets: parsed.assets,
+        customPipes: Array.isArray(parsed.customPipes) ? parsed.customPipes : [],
+        selectedId: parsed.assets[0].id
+      });
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : 'JSON inválido' };
+    }
+  },
+
+  resetPlantToDefault: () => {
+    const initial = createInitialAssets();
+    set({
+      assets: initial,
+      customPipes: [],
+      selectedId: initial[0]?.id ?? 'COMP-01',
+      scenario: 'optimal'
+    });
+  },
 
   tickSimulation: (dt) => {
     const s = get();

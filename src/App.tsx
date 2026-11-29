@@ -11,6 +11,7 @@ import {
   Wind
 } from 'lucide-react';
 import { CommandPalette } from './components/CommandPalette';
+import { ConstructorWorkspace } from './components/ConstructorWorkspace';
 import { EngineeringInfoModal } from './components/EngineeringInfoModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { MobileBottomSheet } from './components/MobileBottomSheet';
@@ -111,8 +112,15 @@ export default function App() {
             </div>
           )}
 
+          {/* CONSTRUCTOR (2D <-> 3D PLANT BUILDER) */}
+          {viewMode === 'constructor' && (
+            <section className="relative w-full h-full min-w-0 min-h-0 overflow-hidden">
+              <ConstructorWorkspace />
+            </section>
+          )}
+
           {/* 3D DIGITAL TWIN VIEWPORT */}
-          {viewMode !== '2d' && (
+          {(viewMode === '3d' || viewMode === 'hybrid') && (
             <section
               className={`relative min-w-0 min-h-0 overflow-hidden ${
                 viewMode === 'hybrid'
@@ -216,7 +224,7 @@ export default function App() {
           )}
 
           {/* NEXT-GEN INTERACTIVE 2D/2.5D SCADA SYNOPTIC VIEWPORT */}
-          {viewMode !== '3d' && (
+          {(viewMode === '2d' || viewMode === 'hybrid') && (
             <section
               className={`relative min-w-0 min-h-0 overflow-hidden ${
                 viewMode === 'hybrid' ? 'h-1/2 lg:h-full lg:w-1/2' : 'w-full h-full'

@@ -4,7 +4,7 @@ export type SubsystemKey = 'chambers' | 'compressors' | 'condensers' | 'vessels'
 
 export type AssetStatus = 'ok' | 'warn' | 'error';
 
-export type ViewMode = '3d' | '2d' | 'hybrid';
+export type ViewMode = '3d' | '2d' | 'hybrid' | 'constructor';
 
 export type Lens3D = 'realistic' | 'thermal' | 'flow';
 
@@ -77,6 +77,13 @@ export interface PipeRoute3D {
   speed: number;
   radius: number;
   points: [number, number, number][];
+}
+
+export interface CustomPipeConnection {
+  id: string;
+  fromId: string;
+  toId: string;
+  kind: PipeKind;
 }
 
 export interface AlarmEvent {

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Columns2,
   Cpu,
+  Hammer,
   Layers,
   Menu,
   Search,
@@ -43,7 +44,8 @@ export function TopBar() {
   const modes: { id: ViewMode; label: string; icon: typeof Box }[] = [
     { id: '3d', label: '3D Real', icon: Box },
     { id: '2d', label: 'SCADA 2D', icon: Layers },
-    { id: 'hybrid', label: 'Híbrido', icon: Columns2 }
+    { id: 'hybrid', label: 'Híbrido', icon: Columns2 },
+    { id: 'constructor', label: 'Constructor', icon: Hammer }
   ];
 
   return (
