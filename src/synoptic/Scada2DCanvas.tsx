@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Flame, Layers, Maximize2, ShieldCheck, ZoomIn, ZoomOut } from 'lucide-react';
+import { BookOpen, Flame, Layers, Maximize2, Moon, ShieldCheck, Sun, ZoomIn, ZoomOut } from 'lucide-react';
 import { getGuideForAsset } from '../data/engineeringKnowledge';
 import { usePlantStore } from '../store/usePlantStore';
 import type {
@@ -41,8 +41,10 @@ export function Scada2DCanvas() {
   const setPidLayer = usePlantStore((s) => s.setPidLayer);
   const pidShowTags = usePlantStore((s) => s.pidShowTags);
   const pidShowFlow = usePlantStore((s) => s.pidShowFlow);
+  const pidLight = usePlantStore((s) => s.pidLight);
   const togglePidTags = usePlantStore((s) => s.togglePidTags);
   const togglePidFlow = usePlantStore((s) => s.togglePidFlow);
+  const togglePidLight = usePlantStore((s) => s.togglePidLight);
   const setEngineeringGuideKey = usePlantStore((s) => s.setEngineeringGuideKey);
 
   const selectedAsset = assets.find((a) => a.id === selectedId);
@@ -124,9 +126,11 @@ export function Scada2DCanvas() {
       time: number,
       showFlow: boolean,
       lodDetail: boolean,
-      callout?: { text: string; color: string }
+      traceMode: 'normal' | 'highlight' | 'dim' = 'normal',
+      callout?: { fluid: string; metric: string; color: string }
     ) => {
       ctx.save();
+      if (traceMode === 'dim') ctx.globalAlpha = 0.24;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -134,29 +138,61 @@ export function Scada2DCanvas() {
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
 
       // Drop shadow for 2.5D pipe depth
-      ctx.strokeStyle = 'rgba(0,0,0,0.62)';
-      ctx.lineWidth = width + 4;
+      ctx.strokeStyle = 'rgba(0,0,0,0.68)';
+      ctx.lineWidth = width + 4.5;
       ctx.stroke();
+
+      // Circuit Trace neon halo when highlighted
+      if (traceMode === 'highlight') {
+        ctx.shadowColor = hiCol;
+        ctx.shadowBlur = 14;
+      }
 
       // Main metallic sleeve
       ctx.strokeStyle = baseCol;
-      ctx.lineWidth = width;
+      ctx.lineWidth = traceMode === 'highlight' ? width + 1.5 : width;
       ctx.stroke();
+      ctx.shadowBlur = 0;
 
       // Specular metallic highlight ridge
       ctx.strokeStyle = hiCol;
-      ctx.lineWidth = Math.max(1.8, width * 0.28);
+      ctx.lineWidth = Math.max(1.8, width * 0.3);
       ctx.stroke();
+
+      // Aluminum insulation jacket seams along straight pipe segments
+      for (let i = 0; i < pts.length - 1; i++) {
+        const ax = pts[i][0];
+        const ay = pts[i][1];
+        const bx = pts[i + 1][0];
+        const by = pts[i + 1][1];
+        const segLen = Math.hypot(bx - ax, by - ay);
+        if (segLen > 120) {
+          const steps = Math.floor(segLen / 110);
+          const nx = -(by - ay) / segLen;
+          const ny = (bx - ax) / segLen;
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+          ctx.lineWidth = 1.6;
+          for (let s = 1; s <= steps; s++) {
+            const f = s / (steps + 1);
+            const sx = ax + (bx - ax) * f;
+            const sy = ay + (by - ay) * f;
+            ctx.beginPath();
+            ctx.moveTo(sx - nx * (width * 0.52), sy - ny * (width * 0.52));
+            ctx.lineTo(sx + nx * (width * 0.52), sy + ny * (width * 0.52));
+            ctx.stroke();
+          }
+        }
+      }
 
       // Flange collars at corners when zoomed in (LOD)
       if (lodDetail) {
         for (let i = 1; i < pts.length - 1; i++) {
           ctx.beginPath();
-          ctx.arc(pts[i][0], pts[i][1], width * 0.62, 0, Math.PI * 2);
+          ctx.arc(pts[i][0], pts[i][1], width * 0.65, 0, Math.PI * 2);
           ctx.fillStyle = '#334155';
           ctx.fill();
-          ctx.strokeStyle = 'rgba(226,232,240,0.45)';
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(226,232,240,0.5)';
+          ctx.lineWidth = 1.1;
           ctx.stroke();
         }
       }
@@ -188,7 +224,7 @@ export function Scada2DCanvas() {
               ctx.lineTo(-2, 0);
               ctx.lineTo(-4.5, 4);
               ctx.closePath();
-              ctx.fillStyle = 'rgba(255,255,255,0.92)';
+              ctx.fillStyle = 'rgba(255,255,255,0.95)';
               ctx.fill();
               ctx.restore();
               break;
@@ -198,22 +234,23 @@ export function Scada2DCanvas() {
         }
       }
 
-      // Semantic LOD inline thermal/pressure callout badge
-      if (lodDetail && callout && pts.length >= 2) {
+      // Clean Fluid Label Badge (always readable on headers, expanded with live metric on LOD zoom)
+      if (callout && pts.length >= 2) {
         const mx = (pts[0][0] + pts[1][0]) * 0.5;
-        const my = (pts[0][1] + pts[1][1]) * 0.5 - 14;
-        ctx.font = '600 10px ui-monospace, monospace';
-        const tw = ctx.measureText(callout.text).width + 12;
-        ctx.fillStyle = 'rgba(8, 13, 22, 0.92)';
+        const my = (pts[0][1] + pts[1][1]) * 0.5 - 15;
+        const txt = lodDetail ? `${callout.fluid} · ${callout.metric}` : callout.fluid;
+        ctx.font = '700 9.5px ui-monospace, monospace';
+        const tw = ctx.measureText(txt).width + 14;
+        ctx.fillStyle = 'rgba(7, 12, 21, 0.92)';
         ctx.beginPath();
         ctx.roundRect(mx - tw / 2, my - 9, tw, 18, 5);
         ctx.fill();
         ctx.strokeStyle = callout.color;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = traceMode === 'highlight' ? 1.5 : 1;
         ctx.stroke();
-        ctx.fillStyle = '#e2e8f0';
+        ctx.fillStyle = '#f1f5f9';
         ctx.textAlign = 'center';
-        ctx.fillText(callout.text, mx, my + 3.5);
+        ctx.fillText(txt, mx, my + 3.2);
       }
 
       ctx.restore();
@@ -753,6 +790,12 @@ export function Scada2DCanvas() {
         ctx.shadowBlur = 0;
       }
 
+      // Soft 2.5D Contact Drop Shadow beneath Chamber
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.beginPath();
+      ctx.roundRect(x + 4, y + 6, w, h, 10);
+      ctx.fill();
+
       // Outer Insulated Sandwich Panel Frame
       const fg = ctx.createLinearGradient(x, y, x + w, y + h);
       fg.addColorStop(0, '#cbd5e1');
@@ -765,6 +808,20 @@ export function Scada2DCanvas() {
       // Interior Architectural Cutaway Chamber
       ctx.fillStyle = layer === 'thermal' ? (a.temp < -30 ? '#0c2a4a' : a.doorOpen ? '#3f220e' : '#0f2238') : '#0c131f';
       ctx.fillRect(x + 8, y + 8, w - 16, h - 16);
+
+      // Embedded Carel/Danfoss-style Micro-Controller Bar at Top-Right of Frame
+      ctx.fillStyle = '#09101b';
+      ctx.beginPath();
+      ctx.roundRect(x + w - 52, y + 2, 44, 12, 3);
+      ctx.fill();
+      ctx.fillStyle = a.defrost ? '#fb923c' : a.doorOpen ? '#fbbf24' : '#22c55e';
+      ctx.beginPath();
+      ctx.arc(x + w - 45, y + 8, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 7.5px ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(a.defrost ? 'DEF' : a.doorOpen ? 'ALM' : 'RUN', x + w - 12, y + 10.5);
 
       // Ceiling Evaporator Unit + Animated Cold Air Jet Streams
       const evX = x + w * 0.18;
@@ -856,11 +913,12 @@ export function Scada2DCanvas() {
         const t = performance.now() / 1000;
         const layer = state.pidLayer;
         const isa101 = layer === 'isa101';
+        const isLight = state.pidLight;
         const lod = cam.scale >= 1.15;
         const assetMap = Object.fromEntries(state.assets.map((a) => [a.id, a])) as Record<string, PlantAsset>;
 
-        // Precision Deep Slate Blueprint Background
-        ctx.fillStyle = isa101 ? '#11161f' : '#090f19';
+        // Precision Slate / Daylight Engineering Background
+        ctx.fillStyle = isLight ? (isa101 ? '#e2e8f0' : '#dbe4ef') : isa101 ? '#11161f' : '#090f19';
         ctx.fillRect(0, 0, w, h);
 
         // Transform to Interactive Zoom/Pan World Coordinates
@@ -869,7 +927,7 @@ export function Scada2DCanvas() {
         ctx.scale(cam.scale, cam.scale);
 
         // Engineering Micro-Grid + Major Blueprint Grid
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.045)';
+        ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.065)' : 'rgba(148, 163, 184, 0.045)';
         ctx.lineWidth = 1;
         for (let gx = 0; gx <= WORLD_W; gx += 40) {
           ctx.beginPath();
@@ -884,25 +942,112 @@ export function Scada2DCanvas() {
           ctx.stroke();
         }
 
-        // Architectural Zone Dividers (Sala de Máquinas | Recipientes | Condensación | Cámaras & Túnel)
-        const zoneBoxes = [
-          { x: 42, y: 58, w: 396, h: 700, title: 'SALA DE COMPRESORES · NH₃ / CO₂' },
-          { x: 472, y: 180, w: 312, h: 578, title: 'RECIPIENTES ASME & BOMBEO' },
-          { x: 816, y: 58, w: 584, h: 252, title: 'CONDENSACIÓN EVAPORATIVA' },
-          { x: 816, y: 342, w: 584, h: 416, title: 'CÁMARAS FRIGORÍFICAS & TÚNEL -38°C' }
+        // Top Thermodynamic Cycle Stage Ribbon
+        const stages = [
+          { x: 42, w: 396, txt: '1 · COMPRESIÓN MECÁNICA', col: '#3b82f6' },
+          { x: 472, w: 312, txt: '2 · SEPARACIÓN Y BOMBEO', col: '#06b6d4' },
+          { x: 816, w: 584, txt: '3 · CONDENSACIÓN & 4 · EXPANSIÓN', col: '#f59e0b' }
         ];
+        stages.forEach((st) => {
+          ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(15, 23, 38, 0.85)';
+          ctx.beginPath();
+          ctx.roundRect(st.x, 18, st.w, 26, 7);
+          ctx.fill();
+          ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148,163,184,0.16)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = st.col;
+          ctx.fillRect(st.x + 8, 25, 3, 12);
+          ctx.fillStyle = isLight ? '#1e293b' : '#cbd5e1';
+          ctx.font = '700 10px Inter, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(st.txt, st.x + 17, 34.5);
+        });
+
+        // Architectural Zone Cards with Corner Brackets & Live Zone KPIs
+        const compKw = ['COMP-01', 'COMP-02', 'COMP-03'].reduce(
+          (acc, id) => acc + ((assetMap[id] as CompressorAsset)?.powerKw ?? 0),
+          0
+        );
+        const zoneBoxes = [
+          {
+            x: 42,
+            y: 58,
+            w: 396,
+            h: 700,
+            title: 'SALA DE COMPRESORES',
+            kpi: `${compKw.toFixed(0)} kW · COP ${state.cop.toFixed(2)}`,
+            accent: isLight ? '#0284c7' : '#38bdf8'
+          },
+          {
+            x: 472,
+            y: 180,
+            w: 312,
+            h: 578,
+            title: 'RECIPIENTES ASME',
+            kpi: `${Math.round((assetMap['SEP-01'] as VesselAsset)?.levelPct ?? 64)}% / ${Math.round((assetMap['REC-01'] as VesselAsset)?.levelPct ?? 52)}%`,
+            accent: isLight ? '#0891b2' : '#22d3ee'
+          },
+          {
+            x: 816,
+            y: 58,
+            w: 584,
+            h: 252,
+            title: 'CONDENSACIÓN EVAPORATIVA',
+            kpi: `${state.highPressureBar.toFixed(1)} bar · ${((assetMap['COND-01'] as CondenserAsset)?.outletTemp ?? 29).toFixed(1)}°C`,
+            accent: isLight ? '#d97706' : '#f59e0b'
+          },
+          {
+            x: 816,
+            y: 342,
+            w: 584,
+            h: 416,
+            title: 'CÁMARAS & TÚNEL -38°C',
+            kpi: `${((assetMap['CAM-01'] as ChamberAsset)?.temp ?? -21.8).toFixed(1)}°C / ${((assetMap['CAM-02'] as ChamberAsset)?.temp ?? -18.1).toFixed(1)}°C`,
+            accent: isLight ? '#2563eb' : '#60a5fa'
+          }
+        ];
+
         zoneBoxes.forEach((zb) => {
-          ctx.strokeStyle = 'rgba(148,163,184,0.12)';
-          ctx.lineWidth = 1.2;
-          ctx.setLineDash([6, 6]);
+          ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.56)' : 'rgba(13, 20, 32, 0.52)';
           ctx.beginPath();
           ctx.roundRect(zb.x, zb.y, zb.w, zb.h, 14);
+          ctx.fill();
+          ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148,163,184,0.14)';
+          ctx.lineWidth = 1;
           ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = 'rgba(148,163,184,0.45)';
+
+          // Architectural corner brackets
+          const cLen = 14;
+          ctx.strokeStyle = zb.accent;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(zb.x, zb.y + cLen);
+          ctx.lineTo(zb.x, zb.y + 4);
+          ctx.lineTo(zb.x + cLen, zb.y + 4);
+          ctx.moveTo(zb.x + zb.w - cLen, zb.y + 4);
+          ctx.lineTo(zb.x + zb.w, zb.y + 4);
+          ctx.lineTo(zb.x + zb.w, zb.y + cLen);
+          ctx.stroke();
+
+          // Zone Title + Live KPI Pill
+          ctx.fillStyle = isLight ? '#334155' : '#94a3b8';
           ctx.font = '700 10.5px Inter, sans-serif';
           ctx.textAlign = 'left';
-          ctx.fillText(zb.title, zb.x + 14, zb.y + 20);
+          ctx.fillText(zb.title, zb.x + 14, zb.y + 22);
+
+          ctx.font = '700 10.5px ui-monospace, monospace';
+          const kw = ctx.measureText(zb.kpi).width + 14;
+          ctx.fillStyle = isLight ? 'rgba(241, 245, 249, 0.96)' : 'rgba(8, 13, 22, 0.85)';
+          ctx.beginPath();
+          ctx.roundRect(zb.x + zb.w - kw - 12, zb.y + 10, kw, 19, 6);
+          ctx.fill();
+          ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.16)' : 'rgba(148,163,184,0.22)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = zb.accent;
+          ctx.textAlign = 'right';
+          ctx.fillText(zb.kpi, zb.x + zb.w - 19, zb.y + 23);
         });
 
         // Asset World Coordinates
@@ -918,6 +1063,13 @@ export function Scada2DCanvas() {
         const cam1 = { x: 848, y: 392, w: 170, h: 210 };
         const cam2 = { x: 1038, y: 392, w: 170, h: 210 };
         const tun1 = { x: 1228, y: 392, w: 152, h: 210 };
+
+        // Circuit Trace helper: highlights pipes connected to the currently selected asset
+        const selId = state.selectedId;
+        const traceFor = (connectedIds: string[]): 'normal' | 'highlight' | 'dim' => {
+          if (!selId) return 'normal';
+          return connectedIds.includes(selId) ? 'highlight' : 'dim';
+        };
 
         const showF = state.pidShowFlow;
         const pHotBase = isa101 ? '#64748b' : '#b91c1c';
@@ -944,7 +1096,8 @@ export function Scada2DCanvas() {
           t,
           showF,
           lod,
-          { text: `+76°C · ${state.highPressureBar.toFixed(1)}b`, color: '#f87171' }
+          traceFor(['COMP-01', 'COMP-02', 'COND-01', 'COND-02']),
+          { fluid: 'GAS CALIENTE', metric: `+76°C · ${state.highPressureBar.toFixed(1)}b`, color: '#f87171' }
         );
         drawPipe(
           [
@@ -958,7 +1111,8 @@ export function Scada2DCanvas() {
           1.2,
           t,
           showF,
-          lod
+          lod,
+          traceFor(['COMP-02', 'COND-01', 'COND-02'])
         );
         drawPipe(
           [
@@ -971,7 +1125,8 @@ export function Scada2DCanvas() {
           1.2,
           t,
           showF,
-          lod
+          lod,
+          traceFor(['COND-01', 'COND-02', 'COMP-01', 'COMP-02'])
         );
 
         // 2) High-Pressure Liquid Line (COND-01/02 -> REC-01 -> SEP-01)
@@ -989,7 +1144,8 @@ export function Scada2DCanvas() {
           t,
           showF,
           lod,
-          { text: `+29°C · Líq. AP`, color: '#fbbf24' }
+          traceFor(['COND-01', 'COND-02', 'REC-01']),
+          { fluid: 'LÍQ. AP', metric: '+29°C', color: '#fbbf24' }
         );
         drawPipe(
           [
@@ -1003,7 +1159,8 @@ export function Scada2DCanvas() {
           0.9,
           t,
           showF,
-          lod
+          lod,
+          traceFor(['COND-02', 'REC-01'])
         );
         drawPipe(
           [
@@ -1017,7 +1174,8 @@ export function Scada2DCanvas() {
           0.95,
           t,
           showF,
-          lod
+          lod,
+          traceFor(['REC-01', 'SEP-01'])
         );
 
         // 3) Cold Pumped NH3 Liquid Line (SEP-01 -> CAM-01/02)
@@ -1036,7 +1194,8 @@ export function Scada2DCanvas() {
           t,
           showF,
           lod,
-          { text: `-29°C · Bombeado`, color: '#38bdf8' }
+          traceFor(['SEP-01', 'CAM-01', 'CAM-02']),
+          { fluid: 'NH₃ BOMBEADO', metric: '-29°C', color: '#38bdf8' }
         );
         drawPipe(
           [
@@ -1050,7 +1209,8 @@ export function Scada2DCanvas() {
           1.15,
           t,
           showF,
-          lod
+          lod,
+          traceFor(['SEP-01', 'CAM-02'])
         );
 
         // 4) CO2 Cascade Deep-Freeze Line (COMP-03 -> TUN-01)
@@ -1067,7 +1227,8 @@ export function Scada2DCanvas() {
           t,
           showF,
           lod,
-          { text: `-38°C · CO₂ Cascada`, color: '#22d3ee' }
+          traceFor(['COMP-03', 'TUN-01']),
+          { fluid: 'CO₂ CASCADA', metric: '-38°C', color: '#22d3ee' }
         );
 
         // 5) Wet Suction Return Header (Chambers -> SEP-01 -> Compressors)
@@ -1085,7 +1246,8 @@ export function Scada2DCanvas() {
           1.1,
           t,
           showF,
-          lod
+          lod,
+          traceFor(['CAM-01', 'CAM-02', 'SEP-01'])
         );
         drawPipe(
           [
@@ -1102,7 +1264,8 @@ export function Scada2DCanvas() {
           t,
           showF,
           lod,
-          { text: `${state.lowPressureBar.toFixed(2)}b · Asp.`, color: '#60a5fa' }
+          traceFor(['SEP-01', 'COMP-01', 'COMP-02']),
+          { fluid: 'ASPIRACIÓN', metric: `${state.lowPressureBar.toFixed(2)}b`, color: '#60a5fa' }
         );
         drawPipe(
           [
@@ -1115,7 +1278,8 @@ export function Scada2DCanvas() {
           1.1,
           t,
           showF,
-          lod
+          lod,
+          traceFor(['SEP-01', 'COMP-01'])
         );
 
         // Motorized Valves on Key Lines
@@ -1346,6 +1510,25 @@ export function Scada2DCanvas() {
               }`}
             >
               Flujo
+            </button>
+            <div className="w-px h-4 bg-slate-700 mx-0.5" />
+            <button
+              type="button"
+              onClick={togglePidLight}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white whitespace-nowrap"
+              title="Alternar modo Claro / Oscuro para salas iluminadas"
+            >
+              {pidLight ? (
+                <>
+                  <Sun className="w-3 h-3 text-amber-300" />
+                  <span>Claro</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3 h-3 text-sky-300" />
+                  <span>Oscuro</span>
+                </>
+              )}
             </button>
           </div>
 
