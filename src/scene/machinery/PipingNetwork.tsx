@@ -29,17 +29,27 @@ function computeSegments(pts: [number, number, number][]): SegMeta[] {
   return segs;
 }
 
-function pipeColors(kind: PipeKind, lens: Lens3D): { base: string; band: string; emissive: string; emInt: number } {
+function pipeColors(
+  kind: PipeKind,
+  lens: Lens3D
+): { base: string; flange: string; band: string; emissive: string; emInt: number } {
   if (lens === 'flow') {
-    if (kind === 'hot') return { base: '#ef4444', band: '#f87171', emissive: '#ef4444', emInt: 0.75 };
-    if (kind === 'liquid') return { base: '#eab308', band: '#facc15', emissive: '#eab308', emInt: 0.65 };
-    if (kind === 'cold') return { base: '#06b6d4', band: '#38bdf8', emissive: '#06b6d4', emInt: 0.85 };
-    return { base: '#3b82f6', band: '#60a5fa', emissive: '#3b82f6', emInt: 0.65 };
+    if (kind === 'hot')
+      return { base: '#991b1b', flange: '#fca5a5', band: '#ef4444', emissive: '#ef4444', emInt: 0.45 };
+    if (kind === 'liquid')
+      return { base: '#a16207', flange: '#fde68a', band: '#eab308', emissive: '#eab308', emInt: 0.4 };
+    if (kind === 'cold')
+      return { base: '#0e7490', flange: '#7dd3fc', band: '#06b6d4', emissive: '#06b6d4', emInt: 0.48 };
+    return { base: '#1d4ed8', flange: '#93c5fd', band: '#3b82f6', emissive: '#3b82f6', emInt: 0.42 };
   }
-  if (kind === 'hot') return { base: '#9b3a36', band: '#dc2626', emissive: '#000000', emInt: 0 };
-  if (kind === 'liquid') return { base: '#a6893b', band: '#eab308', emissive: '#000000', emInt: 0 };
-  if (kind === 'cold') return { base: '#d2dbe4', band: '#0ea5e9', emissive: '#000000', emInt: 0 };
-  return { base: '#bcc6d2', band: '#2563eb', emissive: '#000000', emInt: 0 };
+  // Authentic industrial aluminum-clad & painted steel ammonia piping (DIN 2403 color bands)
+  if (kind === 'hot')
+    return { base: '#b8c4d0', flange: '#475569', band: '#b91c1c', emissive: '#000000', emInt: 0 };
+  if (kind === 'liquid')
+    return { base: '#c2ccd6', flange: '#475569', band: '#ca8a04', emissive: '#000000', emInt: 0 };
+  if (kind === 'cold')
+    return { base: '#d6dfe8', flange: '#64748b', band: '#0284c7', emissive: '#000000', emInt: 0 };
+  return { base: '#c8d2dc', flange: '#475569', band: '#1d4ed8', emissive: '#000000', emInt: 0 };
 }
 
 function FlowPulses({ pipe, activeFactor }: { pipe: PipeRoute3D; activeFactor: number }) {
@@ -55,11 +65,20 @@ function FlowPulses({ pipe, activeFactor }: { pipe: PipeRoute3D; activeFactor: n
   }, [pipe.points]);
   const totalLen = useMemo(() => segLens.reduce((acc, v) => acc + v, 0), [segLens]);
 
+  const pulseColor =
+    pipe.kind === 'hot'
+      ? '#fca5a5'
+      : pipe.kind === 'liquid'
+        ? '#fde047'
+        : pipe.kind === 'cold'
+          ? '#67e8f9'
+          : '#93c5fd';
+
   useFrame((state) => {
     if (!groupRef.current) return;
     const t = state.clock.elapsedTime;
     groupRef.current.children.forEach((child, k) => {
-      const u = (t * pipe.speed * activeFactor * 0.24 + k / 5) % 1;
+      const u = (t * pipe.speed * activeFactor * 0.22 + k / 5) % 1;
       let d = u * totalLen;
       for (let i = 0; i < segLens.length; i++) {
         if (d <= segLens[i] || i === segLens.length - 1) {
@@ -82,11 +101,11 @@ function FlowPulses({ pipe, activeFactor }: { pipe: PipeRoute3D; activeFactor: n
     <group ref={groupRef}>
       {[0, 1, 2, 3, 4].map((k) => (
         <mesh key={k}>
-          <sphereGeometry args={[pipe.radius * 1.55, 10, 10]} />
+          <sphereGeometry args={[pipe.radius * 1.18, 10, 10]} />
           <meshStandardMaterial
-            color="#ffffff"
-            emissive="#ffffff"
-            emissiveIntensity={2.6}
+            color={pulseColor}
+            emissive={pulseColor}
+            emissiveIntensity={1.65}
             toneMapped={false}
           />
         </mesh>
@@ -102,7 +121,7 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
     []
   );
 
-  const rMult = lens === 'flow' ? 1.28 : 1.0;
+  const rMult = lens === 'flow' ? 1.1 : 1.0;
 
   return (
     <group>
@@ -114,43 +133,50 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
           <group key={pipe.id}>
             {segs.map((s, idx) => (
               <group key={idx}>
+                {/* Brushed Aluminum-Clad Insulated Pipe Run */}
                 <mesh position={s.mid} quaternion={s.quat} castShadow receiveShadow>
-                  <cylinderGeometry args={[r, r, s.len, 18]} />
+                  <cylinderGeometry args={[r, r, s.len, 20]} />
                   <meshStandardMaterial
                     color={c.base}
                     map={tex.steelMap}
-                    metalness={0.88}
-                    roughness={0.2}
+                    metalness={0.82}
+                    roughness={0.26}
                     emissive={c.emissive}
                     emissiveIntensity={c.emInt}
                   />
                 </mesh>
 
-                {/* Rounded Elbow Joint & Color-Coded Bolted Flange Collar */}
+                {/* Crisp DIN-2403 Identification Ring Band */}
+                {s.len > 1.5 && (
+                  <mesh position={s.mid} quaternion={s.quat}>
+                    <cylinderGeometry args={[r * 1.06, r * 1.06, 0.16, 20]} />
+                    <meshStandardMaterial color={c.band} metalness={0.35} roughness={0.42} />
+                  </mesh>
+                )}
+
+                {/* Smooth Industrial 90° Elbow + Bolted Flange Collar */}
                 <mesh position={s.end} castShadow>
-                  <sphereGeometry args={[r * 1.18, 14, 12]} />
-                  <meshStandardMaterial
-                    color={c.band}
-                    metalness={0.82}
-                    roughness={0.24}
-                    emissive={c.emissive}
-                    emissiveIntensity={c.emInt * 0.6}
-                  />
+                  <sphereGeometry args={[r * 1.05, 16, 14]} />
+                  <meshStandardMaterial color={c.base} metalness={0.82} roughness={0.26} />
+                </mesh>
+                <mesh position={s.start} quaternion={s.quat}>
+                  <cylinderGeometry args={[r * 1.32, r * 1.32, 0.055, 18]} />
+                  <meshStandardMaterial color={c.flange} metalness={0.84} roughness={0.32} />
                 </mesh>
 
-                {/* Manual Isolation Valve Handwheel on Long Horizontal Runs */}
+                {/* Manual Isolation Valve Handwheel on Main Runs */}
                 {s.len > 3.2 && idx === 1 && (
                   <group position={[s.mid[0], s.mid[1] + 0.28, s.mid[2]]}>
                     <mesh position={[0, -0.14, 0]}>
                       <cylinderGeometry args={[0.036, 0.036, 0.28, 10]} />
-                      <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.18} />
+                      <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
                     </mesh>
                     <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-                      <torusGeometry args={[0.17, 0.032, 10, 20]} />
+                      <torusGeometry args={[0.17, 0.03, 10, 20]} />
                       <meshStandardMaterial
-                        color={pipe.kind === 'hot' ? '#dc2626' : '#0284c7'}
-                        metalness={0.62}
-                        roughness={0.28}
+                        color={pipe.kind === 'hot' ? '#b91c1c' : '#0369a1'}
+                        metalness={0.5}
+                        roughness={0.32}
                       />
                     </mesh>
                   </group>

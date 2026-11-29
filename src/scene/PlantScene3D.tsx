@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Environment, Lightformer, OrbitControls } from '@react-three/drei';
+import { ContactShadows, Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
@@ -36,13 +36,13 @@ function CameraRig() {
 
     if (tourActive) {
       isTransitioning.current = false;
-      const t = state.clock.elapsedTime * 0.22;
-      const dist = 20.5 + Math.sin(t * 1.4) * 2.6;
+      const t = state.clock.elapsedTime * 0.2;
+      const dist = 16.5 + Math.sin(t * 1.3) * 2.2;
       camera.position.lerp(
-        new THREE.Vector3(Math.sin(t) * dist, 8.2 + Math.sin(t * 0.7) * 1.8, Math.cos(t) * dist),
+        new THREE.Vector3(Math.sin(t) * dist, 5.2 + Math.sin(t * 0.7) * 1.4, Math.cos(t) * dist),
         Math.min(1, delta * 2.2)
       );
-      controls.target.lerp(new THREE.Vector3(0.3, 1.5, 0.3), Math.min(1, delta * 3));
+      controls.target.lerp(new THREE.Vector3(0.4, 1.5, 0.2), Math.min(1, delta * 3));
       controls.update();
       return;
     }
@@ -67,9 +67,9 @@ function CameraRig() {
       makeDefault
       enableDamping
       dampingFactor={0.07}
-      minDistance={4.2}
-      maxDistance={42}
-      maxPolarAngle={Math.PI / 2 - 0.04}
+      minDistance={3.8}
+      maxDistance={36}
+      maxPolarAngle={Math.PI / 2 - 0.03}
       onStart={() => {
         isTransitioning.current = false;
       }}
@@ -77,53 +77,66 @@ function CameraRig() {
   );
 }
 
-function AlarmLighting({ nh3Ppm, cinemaNight }: { nh3Ppm: number; cinemaNight: boolean }) {
-  const engineLightRef = useRef<THREE.PointLight>(null);
+function ArchitecturalLighting({ nh3Ppm, cinemaNight }: { nh3Ppm: number; cinemaNight: boolean }) {
+  const alarmLightRef = useRef<THREE.PointLight>(null);
 
   useFrame((state) => {
-    if (!engineLightRef.current) return;
+    if (!alarmLightRef.current) return;
     if (nh3Ppm > 15) {
       const pulse = 0.5 + 0.5 * Math.sin(state.clock.elapsedTime * 7.5);
-      engineLightRef.current.color.setRGB(1.0, 0.16 * (1 - pulse), 0.14 * (1 - pulse));
-      engineLightRef.current.intensity = 28 + pulse * 24;
+      alarmLightRef.current.intensity = 18 + pulse * 26;
     } else {
-      engineLightRef.current.color.set('#dceeff');
-      engineLightRef.current.intensity = cinemaNight ? 24 : 10;
+      alarmLightRef.current.intensity = 0;
     }
   });
 
   return (
     <>
-      <ambientLight intensity={cinemaNight ? 0.24 : 0.62} color={cinemaNight ? '#8ab4e8' : '#e2e8f0'} />
+      {/* Balanced architectural sky/ground bounce — prevents crushed black metals */}
+      <hemisphereLight
+        args={[cinemaNight ? '#9db8d8' : '#f1f5f9', cinemaNight ? '#242c37' : '#64748b', cinemaNight ? 0.85 : 1.05]}
+      />
+
+      {/* Primary Key Shadow Light (2048px PCF Soft Shadow Map with normalBias for zero artifacts) */}
       <directionalLight
-        position={[11, 19, 9]}
-        intensity={cinemaNight ? 1.85 : 2.6}
-        color={cinemaNight ? '#d8e8ff' : '#fff7ed'}
+        position={[12, 18, 11]}
+        intensity={cinemaNight ? 1.95 : 2.55}
+        color={cinemaNight ? '#e6f0ff' : '#fff8ee'}
         castShadow
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-18}
         shadow-camera-right={18}
         shadow-camera-top={16}
         shadow-camera-bottom={-16}
         shadow-camera-near={2}
         shadow-camera-far={48}
-        shadow-bias={-0.0005}
+        shadow-bias={-0.00015}
+        shadow-normalBias={0.04}
       />
-      {/* Rim cool industrial bounce */}
-      <directionalLight position={[-12, 8, -10]} intensity={cinemaNight ? 0.8 : 0.65} color="#38bdf8" />
-      {/* High-Bay Point Light Pools over Engine Room & Cold Storage */}
-      <pointLight ref={engineLightRef} position={[-6.2, 5.2, 0.6]} distance={20} decay={1.6} />
+
+      {/* Soft Cool Architectural Fill Light from opposite side */}
+      <directionalLight
+        position={[-14, 9, 8]}
+        intensity={cinemaNight ? 0.72 : 0.65}
+        color={cinemaNight ? '#a5c8f0' : '#dbeafe'}
+      />
+
+      {/* Subtle Warm Industrial Rim from rear-left */}
+      <directionalLight
+        position={[-10, 7, -12]}
+        intensity={cinemaNight ? 0.55 : 0.45}
+        color="#fcd9a8"
+      />
+
+      {/* Dedicated NH3 Emergency Strobe (strictly 0 when nominal, zero stray floor dots!) */}
       <pointLight
-        position={[5.2, 5.4, 2.8]}
-        color="#d8eeff"
-        intensity={cinemaNight ? 22 : 9}
-        distance={22}
-        decay={1.6}
+        ref={alarmLightRef}
+        position={[-7.5, 4.6, 2.0]}
+        color="#ef4444"
+        intensity={0}
+        distance={18}
+        decay={1.8}
       />
-      {/* Warm metallic bounce accent in engine room (matching concept render floor highlights) */}
-      {cinemaNight && (
-        <pointLight position={[-7.2, 2.2, 4.4]} color="#f59e0b" intensity={5.5} distance={10} decay={2} />
-      )}
     </>
   );
 }
@@ -147,48 +160,89 @@ function PlantWorld() {
       .reduce((acc, c) => acc + c.vfd / 140, 0)
   );
 
+  const bgColor = cinemaNight ? '#0f151f' : '#d2dae4';
+
   return (
     <>
-      <color attach="background" args={[cinemaNight ? '#070b12' : '#cfd7e2']} />
-      <fog attach="fog" args={[cinemaNight ? '#070b12' : '#cfd7e2', 24, 62]} />
+      <color attach="background" args={[bgColor]} />
+      <fog attach="fog" args={[bgColor, 26, 60]} />
 
-      {/* 100% OFFLINE PROCEDURAL INDUSTRIAL WAREHOUSE HDRI ENVIRONMENT */}
-      <Environment resolution={256} frames={1}>
+      {/* COMPLETE 360° INDUSTRIAL STUDIO HDRI DOME (Zero black-void metal reflections!) */}
+      <Environment resolution={512} frames={1} environmentIntensity={cinemaNight ? 0.92 : 1.0}>
+        {/* Full ambient enclosing warehouse dome so stainless steel reflects rich mid-tones instead of black */}
+        <mesh scale={100}>
+          <sphereGeometry args={[1, 24, 16]} />
+          <meshBasicMaterial
+            color={cinemaNight ? '#263244' : '#cbd5e1'}
+            side={THREE.BackSide}
+          />
+        </mesh>
+
+        {/* Warm industrial concrete ground bounce hemisphere */}
         <Lightformer
           form="rect"
-          intensity={cinemaNight ? 4.2 : 2.8}
-          color="#e0f2fe"
-          scale={[18, 2.2, 1]}
-          position={[0, 10, -4]}
-          rotation={[Math.PI / 2, 0, 0]}
+          intensity={cinemaNight ? 0.9 : 1.2}
+          color={cinemaNight ? '#374151' : '#94a3b8'}
+          scale={[60, 60, 1]}
+          position={[0, -12, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        />
+
+        {/* Soft overhead High-Bay linear LED ceiling rows */}
+        {[-6, 0, 6].map((z) => (
+          <Lightformer
+            key={z}
+            form="rect"
+            intensity={cinemaNight ? 3.2 : 2.2}
+            color="#f0f7ff"
+            scale={[24, 1.8, 1]}
+            position={[0, 14, z]}
+            rotation={[Math.PI / 2, 0, 0]}
+          />
+        ))}
+
+        {/* Soft cool industrial window fill on back & right */}
+        <Lightformer
+          form="rect"
+          intensity={cinemaNight ? 1.5 : 2.6}
+          color="#93c5fd"
+          scale={[28, 6, 1]}
+          position={[0, 7, -18]}
         />
         <Lightformer
           form="rect"
-          intensity={cinemaNight ? 3.8 : 2.5}
-          color="#f0f9ff"
-          scale={[18, 2.2, 1]}
-          position={[0, 10, 4]}
-          rotation={[Math.PI / 2, 0, 0]}
+          intensity={cinemaNight ? 1.1 : 1.6}
+          color="#cbd5e1"
+          scale={[22, 8, 1]}
+          position={[20, 6, 4]}
+          rotation={[0, -Math.PI / 2, 0]}
         />
+
+        {/* Subtle warm industrial sodium accent on engine-room side (gives brushed steel rich contrast) */}
         <Lightformer
           form="rect"
-          intensity={cinemaNight ? 1.8 : 3.2}
-          color="#60a5fa"
-          scale={[24, 4, 1]}
-          position={[0, 6, -14]}
-        />
-        <Lightformer
-          form="ring"
-          intensity={cinemaNight ? 2.2 : 1.0}
-          color="#f59e0b"
-          scale={6}
-          position={[-14, 4, 6]}
+          intensity={cinemaNight ? 1.4 : 0.8}
+          color="#fde68a"
+          scale={[12, 4, 1]}
+          position={[-18, 5, 8]}
           rotation={[0, Math.PI / 2, 0]}
         />
       </Environment>
 
-      <AlarmLighting nh3Ppm={nh3Ppm} cinemaNight={cinemaNight} />
+      <ArchitecturalLighting nh3Ppm={nh3Ppm} cinemaNight={cinemaNight} />
       <IndustrialHall cinemaNight={cinemaNight} />
+
+      {/* Grounded Baked Contact Ambient Occlusion under all machinery plinths */}
+      <ContactShadows
+        position={[0, 0.008, 0]}
+        opacity={cinemaNight ? 0.65 : 0.42}
+        scale={32}
+        blur={2.0}
+        far={5.5}
+        resolution={512}
+        frames={1}
+        color="#05080f"
+      />
 
       {assets.map((asset) => {
         const isSel = asset.id === selectedId;
@@ -263,15 +317,15 @@ function PlantWorld() {
 
       <CameraRig />
 
-      {/* Cinema Optical Bloom + Subtle Lens Vignette */}
+      {/* Clean Subtle Cinema Bloom (only true emissive LEDs/HMIs/sight-glasses glow!) */}
       <EffectComposer multisampling={0}>
         <Bloom
           mipmapBlur
-          luminanceThreshold={1.08}
-          intensity={cinemaNight ? 0.62 : 0.25}
-          radius={0.68}
+          luminanceThreshold={1.32}
+          intensity={cinemaNight ? 0.4 : 0.18}
+          radius={0.55}
         />
-        <Vignette eskil={false} offset={0.22} darkness={cinemaNight ? 0.45 : 0.2} />
+        <Vignette eskil={false} offset={0.26} darkness={cinemaNight ? 0.34 : 0.16} />
       </EffectComposer>
     </>
   );
@@ -283,14 +337,14 @@ export function PlantScene3D() {
   return (
     <div className="relative w-full h-full">
       <Canvas
-        shadows
+        shadows="percentage"
         dpr={isMobile ? [1, 1.5] : [1, 2]}
-        camera={{ position: [-12.5, 10.6, 17.8], fov: 38, near: 0.25, far: 140 }}
+        camera={{ position: [-10.8, 6.2, 13.8], fov: 36, near: 0.25, far: 120 }}
         gl={{
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.08
+          toneMappingExposure: 1.06
         }}
       >
         <PlantWorld />

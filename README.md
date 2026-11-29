@@ -1,4 +1,4 @@
-# SCADA 2.0 · Frío Industrial (Gemelo Digital 3D & Sinóptico 2D)
+# SCADA 3D · Frío Industrial (Gemelo Digital 3D & Sinóptico 2D)
 
 Interfaz SCADA de nueva generación para instalaciones de frío industrial (**NH₃ / R-717 + cascada CO₂ / R-744**), diseñada para sustituir los HMI heredados sin trauma de adaptación.
 

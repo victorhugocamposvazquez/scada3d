@@ -1,18 +1,32 @@
 import { Html } from '@react-three/drei';
 import type { PlantAsset } from '../types/scada';
 
-function primaryReadout(a: PlantAsset): string {
+function compactReadout(a: PlantAsset): string {
   if (a.type === 'compressor') {
-    return a.running ? `${Math.round(a.vfd)}% · ${a.dischargeBar.toFixed(1)} bar` : 'PARADO';
+    return a.running ? `${Math.round(a.vfd)}% · ${a.dischargeBar.toFixed(1)}b` : 'OFF';
   }
   if (a.type === 'vessel') {
     return `${Math.round(a.levelPct)}%`;
   }
   if (a.type === 'condenser') {
-    return `${a.outletTemp.toFixed(1)}°C · ${Math.round(a.fanVfd)}%`;
+    return `${a.outletTemp.toFixed(0)}°C`;
   }
   return `${a.temp.toFixed(1)}°C`;
 }
+
+// Staggered vertical offsets prevent pins from piling on top of each other in overview camera
+const PIN_Y_EXTRA: Record<string, number> = {
+  'COMP-01': 0.45,
+  'COMP-02': 0.95,
+  'COMP-03': 1.45,
+  'SEP-01': 0.35,
+  'REC-01': 0.85,
+  'COND-01': 0.4,
+  'COND-02': 0.4,
+  'CAM-01': 0.35,
+  'CAM-02': 0.35,
+  'TUN-01': 1.05
+};
 
 export function FloatingPins3D({
   assets,
@@ -29,25 +43,26 @@ export function FloatingPins3D({
         const isSel = a.id === selectedId;
         const dotClass =
           a.status === 'error'
-            ? 'bg-red-500 shadow-[0_0_8px_#ef4444]'
+            ? 'bg-red-500 shadow-[0_0_6px_#ef4444]'
             : a.status === 'warn'
-              ? 'bg-amber-400 shadow-[0_0_8px_#f59e0b]'
-              : 'bg-emerald-400 shadow-[0_0_8px_#34d399]';
+              ? 'bg-amber-400 shadow-[0_0_6px_#f59e0b]'
+              : 'bg-emerald-400';
 
-        const borderClass = isSel
-          ? 'border-sky-400 ring-1 ring-sky-400/50 bg-[#071525]/92'
+        const pillClass = isSel
+          ? 'border-sky-400 bg-[#08192b]/95 text-white ring-1 ring-sky-400/50 scale-105'
           : a.status === 'error'
-            ? 'border-red-500/80 bg-red-950/85'
+            ? 'border-red-500/80 bg-red-950/90 text-red-100'
             : a.status === 'warn'
-              ? 'border-amber-400/75 bg-amber-950/80'
-              : 'border-slate-400/25 bg-[#0b121e]/82 hover:border-sky-400/60';
+              ? 'border-amber-400/80 bg-amber-950/88 text-amber-100'
+              : 'border-slate-500/35 bg-[#0c1320]/82 text-slate-100 hover:border-sky-400/70';
+
+        const yOff = a.pos[1] + a.size[1] + (PIN_Y_EXTRA[a.id] ?? 0.5);
 
         return (
           <Html
             key={a.id}
-            position={[a.pos[0], a.pos[1] + a.size[1] + 0.65, a.pos[2]]}
+            position={[a.pos[0], yOff, a.pos[2]]}
             center
-            distanceFactor={19}
             zIndexRange={[20, 0]}
           >
             <button
@@ -56,14 +71,12 @@ export function FloatingPins3D({
                 e.stopPropagation();
                 onSelect(a.id);
               }}
-              className={`pointer-events-auto flex flex-col items-start px-2.5 py-1 rounded-lg border backdrop-blur-md shadow-xl transition-all duration-150 select-none whitespace-nowrap ${borderClass}`}
+              className={`pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 rounded-md border backdrop-blur-md shadow-lg transition-all duration-150 select-none whitespace-nowrap ${pillClass}`}
             >
-              <span className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
-                <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
-                {a.id}
-              </span>
-              <span className="font-mono text-xs font-semibold text-white leading-tight mt-0.5">
-                {primaryReadout(a)}
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />
+              <span className="text-[10px] font-semibold tracking-wide text-slate-300">{a.id}</span>
+              <span className="font-mono text-[10.5px] font-semibold text-white">
+                {compactReadout(a)}
               </span>
             </button>
           </Html>

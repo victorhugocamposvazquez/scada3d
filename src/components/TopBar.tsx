@@ -54,7 +54,7 @@ export function TopBar() {
         </div>
         <div className="leading-tight truncate">
           <div className="text-xs sm:text-sm font-semibold tracking-tight text-white flex items-center gap-1.5">
-            <span>SCADA 2.0</span>
+            <span>SCADA 3D</span>
             <span className="hidden md:inline text-[11px] font-normal text-slate-400">
               · FRÍO INDUSTRIAL
             </span>

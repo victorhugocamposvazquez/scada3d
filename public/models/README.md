@@ -1,4 +1,4 @@
-# Librería de Modelos 3D (.glb) — SCADA 2.0
+# Librería de Modelos 3D (.glb) — SCADA 3D
 
 Esta carpeta permite sustituir cualquier equipo procedural de la planta por modelos CAD reales en formato **glTF binario (`.glb`)** optimizados (Draco / KTX2).
 
