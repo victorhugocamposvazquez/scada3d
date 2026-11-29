@@ -30,6 +30,22 @@ export function EvapCondenser({
   const fan2Ref = useRef<THREE.Group>(null);
   const mistRef = useRef<THREE.Group>(null);
 
+  const mistTex = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(64, 64, 4, 64, 64, 60);
+    gr.addColorStop(0, 'rgba(224, 242, 254, 0.42)');
+    gr.addColorStop(0.45, 'rgba(203, 224, 245, 0.16)');
+    gr.addColorStop(1, 'rgba(203, 224, 245, 0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.needsUpdate = true;
+    return t;
+  }, []);
+
   useFrame((state, delta) => {
     const speed = asset.running ? (asset.fanVfd / 100) * 11.5 : 0;
     if (fan1Ref.current) fan1Ref.current.rotation.y += delta * speed;
@@ -37,11 +53,11 @@ export function EvapCondenser({
     if (mistRef.current && asset.running && asset.fanVfd > 20) {
       const t = state.clock.elapsedTime;
       mistRef.current.children.forEach((child, idx) => {
-        const ph = (t * 0.52 + idx * 0.27) % 1;
-        child.position.y = 3.2 + ph * 2.1;
-        child.scale.setScalar(0.55 + ph * 0.85);
-        const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
-        mat.opacity = (1 - ph) * 0.16;
+        const ph = (t * 0.45 + idx * 0.27) % 1;
+        child.position.y = 3.15 + ph * 1.9;
+        child.scale.setScalar(1.15 + ph * 1.45);
+        const mat = (child as THREE.Sprite).material;
+        mat.opacity = Math.sin(ph * Math.PI) * 0.36;
       });
     }
   });
@@ -142,20 +158,13 @@ export function EvapCondenser({
         </group>
       ))}
 
-      {/* Soft Evaporative Vapor Mist Plumes */}
+      {/* Soft Feathered Evaporative Vapor Mist Plumes (no sphere bubbles!) */}
       {asset.running && asset.fanVfd > 20 && (
         <group ref={mistRef}>
           {[-0.92, -0.78, 0.92, 0.78].map((mx, i) => (
-            <mesh key={i} position={[mx, 3.3, (i % 2 === 0 ? -0.1 : 0.1)]}>
-              <sphereGeometry args={[0.55, 12, 10]} />
-              <meshStandardMaterial
-                color="#dcebf7"
-                transparent
-                opacity={0.12}
-                depthWrite={false}
-                roughness={0.95}
-              />
-            </mesh>
+            <sprite key={i} position={[mx, 3.3, i % 2 === 0 ? -0.1 : 0.1]} scale={[1.4, 1.4, 1]}>
+              <spriteMaterial map={mistTex} transparent opacity={0.25} depthWrite={false} />
+            </sprite>
           ))}
         </group>
       )}
