@@ -8,11 +8,13 @@ import type {
   ChamberAsset,
   CompressorAsset,
   CondenserAsset,
+  CoolingSystemType,
   CustomPipeConnection,
   GlbModelConfig,
   Lens3D,
   PipeKind,
   PlantAsset,
+  PlantProject,
   ScenarioId,
   SubsystemKey,
   VesselAsset,
@@ -22,6 +24,8 @@ import type {
 export type InspectorTab = 'plant' | 'asset' | 'ai' | 'alarms';
 
 interface PlantStoreState {
+  projects: PlantProject[];
+  activeProjectId: string;
   assets: PlantAsset[];
   customPipes: CustomPipeConnection[];
   events: AlarmEvent[];
@@ -121,6 +125,21 @@ interface PlantStoreState {
   importPlantJson: (raw: string) => { ok: boolean; error?: string };
   resetPlantToDefault: () => void;
 
+  // Multi-Installation / Project Management
+  createProject: (meta: {
+    name: string;
+    client: string;
+    location: string;
+    systemType: CoolingSystemType;
+    empty?: boolean;
+  }) => string;
+  switchProject: (projectId: string) => void;
+  updateProjectMeta: (
+    projectId: string,
+    meta: Partial<Pick<PlantProject, 'name' | 'client' | 'location' | 'systemType'>>
+  ) => void;
+  deleteProject: (projectId: string) => void;
+
   // Simulation Tick (called at ~2Hz for React/UI + 60Hz animation uses simTime ref or store)
   tickSimulation: (dt: number) => void;
 }
@@ -130,13 +149,64 @@ function nowStamp(): string {
   return d.toTimeString().slice(0, 8);
 }
 
+const PROJECTS_STORAGE_KEY = 'scada3d_projects_v1';
+
+function createDefaultDemoProject(): PlantProject {
+  return {
+    id: 'demo-nh3-co2',
+    name: 'Planta Demo NH₃ / CO₂',
+    client: 'SCADA 3D Referencia',
+    location: 'Nave Industrial Modelo',
+    systemType: 'NH₃ / CO₂ Cascada',
+    isDemo: true,
+    assets: createInitialAssets(),
+    customPipes: [],
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function loadInitialProjects(): { projects: PlantProject[]; activeId: string } {
+  const demo = createDefaultDemoProject();
+  if (typeof window === 'undefined') return { projects: [demo], activeId: demo.id };
+  try {
+    const raw = window.localStorage.getItem(PROJECTS_STORAGE_KEY);
+    if (!raw) return { projects: [demo], activeId: demo.id };
+    const parsed = JSON.parse(raw) as { projects?: PlantProject[]; activeId?: string };
+    if (!Array.isArray(parsed.projects) || parsed.projects.length === 0) {
+      return { projects: [demo], activeId: demo.id };
+    }
+    const activeId = parsed.projects.some((p) => p.id === parsed.activeId)
+      ? (parsed.activeId as string)
+      : parsed.projects[0].id;
+    return { projects: parsed.projects, activeId };
+  } catch {
+    return { projects: [demo], activeId: demo.id };
+  }
+}
+
+function persistProjects(projects: PlantProject[], activeId: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify({ projects, activeId }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+const INITIAL_PROJECTS_STATE = loadInitialProjects();
+const INITIAL_ACTIVE_PROJECT =
+  INITIAL_PROJECTS_STATE.projects.find((p) => p.id === INITIAL_PROJECTS_STATE.activeId) ??
+  INITIAL_PROJECTS_STATE.projects[0];
+
 let evtCounter = 10;
 
 export const usePlantStore = create<PlantStoreState>((set, get) => ({
-  assets: createInitialAssets(),
-  customPipes: [],
+  projects: INITIAL_PROJECTS_STATE.projects,
+  activeProjectId: INITIAL_ACTIVE_PROJECT.id,
+  assets: INITIAL_ACTIVE_PROJECT.assets,
+  customPipes: INITIAL_ACTIVE_PROJECT.customPipes,
   events: INITIAL_EVENTS,
-  selectedId: 'COMP-01',
+  selectedId: INITIAL_ACTIVE_PROJECT.assets[0]?.id ?? '',
   hoveredId: null,
 
   viewMode: '3d',
@@ -560,27 +630,50 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
       };
     }
 
-    set((s) => ({
-      assets: [...s.assets, created],
-      selectedId: id
-    }));
+    set((s) => {
+      const nextAssets = [...s.assets, created];
+      const nextProjects = s.projects.map((p) =>
+        p.id === s.activeProjectId
+          ? { ...p, assets: nextAssets, updatedAt: new Date().toISOString() }
+          : p
+      );
+      persistProjects(nextProjects, s.activeProjectId);
+      return {
+        assets: nextAssets,
+        projects: nextProjects,
+        selectedId: id
+      };
+    });
     return id;
   },
 
   updateAssetLayout: (id, patch) =>
-    set((s) => ({
-      assets: s.assets.map((a) => (a.id === id ? { ...a, ...patch } : a))
-    })),
+    set((s) => {
+      const nextAssets = s.assets.map((a) => (a.id === id ? { ...a, ...patch } : a));
+      const nextProjects = s.projects.map((p) =>
+        p.id === s.activeProjectId
+          ? { ...p, assets: nextAssets, updatedAt: new Date().toISOString() }
+          : p
+      );
+      persistProjects(nextProjects, s.activeProjectId);
+      return { assets: nextAssets, projects: nextProjects };
+    }),
 
   removeAsset: (id) =>
     set((s) => {
       const nextAssets = s.assets.filter((a) => a.id !== id);
       const nextPipes = s.customPipes.filter((p) => p.fromId !== id && p.toId !== id);
-      const nextSelected =
-        s.selectedId === id ? (nextAssets[0]?.id ?? '') : s.selectedId;
+      const nextSelected = s.selectedId === id ? (nextAssets[0]?.id ?? '') : s.selectedId;
+      const nextProjects = s.projects.map((p) =>
+        p.id === s.activeProjectId
+          ? { ...p, assets: nextAssets, customPipes: nextPipes, updatedAt: new Date().toISOString() }
+          : p
+      );
+      persistProjects(nextProjects, s.activeProjectId);
       return {
         assets: nextAssets,
         customPipes: nextPipes,
+        projects: nextProjects,
         selectedId: nextSelected
       };
     }),
@@ -594,29 +687,52 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
           p.kind === kind
       );
       if (exists) return s;
-      return {
-        customPipes: [
-          ...s.customPipes,
-          { id: `PIPE-${Date.now()}-${Math.floor(Math.random() * 999)}`, fromId, toId, kind }
-        ]
-      };
+      const nextPipes = [
+        ...s.customPipes,
+        { id: `PIPE-${Date.now()}-${Math.floor(Math.random() * 999)}`, fromId, toId, kind }
+      ];
+      const nextProjects = s.projects.map((p) =>
+        p.id === s.activeProjectId
+          ? { ...p, customPipes: nextPipes, updatedAt: new Date().toISOString() }
+          : p
+      );
+      persistProjects(nextProjects, s.activeProjectId);
+      return { customPipes: nextPipes, projects: nextProjects };
     }),
 
   removeCustomPipe: (pipeId) =>
-    set((s) => ({
-      customPipes: s.customPipes.filter((p) => p.id !== pipeId)
-    })),
+    set((s) => {
+      const nextPipes = s.customPipes.filter((p) => p.id !== pipeId);
+      const nextProjects = s.projects.map((p) =>
+        p.id === s.activeProjectId
+          ? { ...p, customPipes: nextPipes, updatedAt: new Date().toISOString() }
+          : p
+      );
+      persistProjects(nextProjects, s.activeProjectId);
+      return { customPipes: nextPipes, projects: nextProjects };
+    }),
 
   importPlantJson: (raw) => {
     try {
       const parsed = JSON.parse(raw) as { assets?: PlantAsset[]; customPipes?: CustomPipeConnection[] };
-      if (!Array.isArray(parsed.assets) || parsed.assets.length === 0) {
-        return { ok: false, error: 'El JSON debe incluir un array "assets" no vacío.' };
+      if (!Array.isArray(parsed.assets)) {
+        return { ok: false, error: 'El JSON debe incluir un array "assets".' };
       }
-      set({
-        assets: parsed.assets,
-        customPipes: Array.isArray(parsed.customPipes) ? parsed.customPipes : [],
-        selectedId: parsed.assets[0].id
+      const nextAssets = parsed.assets;
+      const nextPipes = Array.isArray(parsed.customPipes) ? parsed.customPipes : [];
+      set((s) => {
+        const nextProjects = s.projects.map((p) =>
+          p.id === s.activeProjectId
+            ? { ...p, assets: nextAssets, customPipes: nextPipes, updatedAt: new Date().toISOString() }
+            : p
+        );
+        persistProjects(nextProjects, s.activeProjectId);
+        return {
+          assets: nextAssets,
+          customPipes: nextPipes,
+          projects: nextProjects,
+          selectedId: nextAssets[0]?.id ?? ''
+        };
       });
       return { ok: true };
     } catch (e) {
@@ -626,13 +742,91 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
 
   resetPlantToDefault: () => {
     const initial = createInitialAssets();
-    set({
-      assets: initial,
-      customPipes: [],
-      selectedId: initial[0]?.id ?? 'COMP-01',
-      scenario: 'optimal'
+    set((s) => {
+      const active = s.projects.find((p) => p.id === s.activeProjectId);
+      const nextAssets = active?.isDemo ? initial : [];
+      const nextProjects = s.projects.map((p) =>
+        p.id === s.activeProjectId
+          ? { ...p, assets: nextAssets, customPipes: [], updatedAt: new Date().toISOString() }
+          : p
+      );
+      persistProjects(nextProjects, s.activeProjectId);
+      return {
+        assets: nextAssets,
+        customPipes: [],
+        projects: nextProjects,
+        selectedId: nextAssets[0]?.id ?? '',
+        scenario: 'optimal'
+      };
     });
   },
+
+  createProject: ({ name, client, location, systemType, empty = true }) => {
+    const id = `proj-${Date.now()}`;
+    const proj: PlantProject = {
+      id,
+      name: name.trim() || 'Nueva Instalación',
+      client: client.trim() || 'Cliente Industrial',
+      location: location.trim() || 'Sin ubicación',
+      systemType,
+      isDemo: !empty,
+      assets: empty ? [] : createInitialAssets(),
+      customPipes: [],
+      updatedAt: new Date().toISOString()
+    };
+    set((s) => {
+      const nextProjects = [...s.projects, proj];
+      persistProjects(nextProjects, id);
+      return {
+        projects: nextProjects,
+        activeProjectId: id,
+        assets: proj.assets,
+        customPipes: [],
+        selectedId: proj.assets[0]?.id ?? '',
+        scenario: 'optimal'
+      };
+    });
+    return id;
+  },
+
+  switchProject: (projectId) =>
+    set((s) => {
+      const target = s.projects.find((p) => p.id === projectId);
+      if (!target) return s;
+      persistProjects(s.projects, target.id);
+      return {
+        activeProjectId: target.id,
+        assets: target.assets,
+        customPipes: target.customPipes,
+        selectedId: target.assets[0]?.id ?? '',
+        scenario: 'optimal'
+      };
+    }),
+
+  updateProjectMeta: (projectId, meta) =>
+    set((s) => {
+      const nextProjects = s.projects.map((p) =>
+        p.id === projectId ? { ...p, ...meta, updatedAt: new Date().toISOString() } : p
+      );
+      persistProjects(nextProjects, s.activeProjectId);
+      return { projects: nextProjects };
+    }),
+
+  deleteProject: (projectId) =>
+    set((s) => {
+      if (s.projects.length <= 1) return s;
+      const nextProjects = s.projects.filter((p) => p.id !== projectId);
+      const nextActive =
+        s.activeProjectId === projectId ? nextProjects[0] : s.projects.find((p) => p.id === s.activeProjectId) ?? nextProjects[0];
+      persistProjects(nextProjects, nextActive.id);
+      return {
+        projects: nextProjects,
+        activeProjectId: nextActive.id,
+        assets: nextActive.assets,
+        customPipes: nextActive.customPipes,
+        selectedId: nextActive.assets[0]?.id ?? ''
+      };
+    }),
 
   tickSimulation: (dt) => {
     const s = get();

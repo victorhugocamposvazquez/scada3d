@@ -121,6 +121,9 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
   const tex = useMemo(() => getIndustrialTextures(), []);
   const assets = usePlantStore((s) => s.assets);
   const customPipes = usePlantStore((s) => s.customPipes);
+  const projects = usePlantStore((s) => s.projects);
+  const activeProjectId = usePlantStore((s) => s.activeProjectId);
+  const isDemo = Boolean(projects.find((p) => p.id === activeProjectId)?.isDemo);
   const rMult = lens === 'flow' ? 1.1 : 1.0;
 
   const builtPipes = useMemo(() => {
@@ -157,13 +160,14 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
       })
       .filter((r): r is PipeRoute3D => r !== null);
 
-    return [...PIPES_3D, ...dynamicRoutes].map((pipe) => {
+    const baseRoutes = isDemo ? PIPES_3D : [];
+    return [...baseRoutes, ...dynamicRoutes].map((pipe) => {
       const curve = createRoundedPipeCurve(pipe.points, 0.34);
       const tubeGeo = new THREE.TubeGeometry(curve, 72, pipe.radius * rMult, 16, false);
       const straights = getStraightMeta(pipe.points);
       return { pipe, tubeGeo, straights };
     });
-  }, [rMult, assets, customPipes]);
+  }, [rMult, assets, customPipes, isDemo]);
 
   return (
     <group>
