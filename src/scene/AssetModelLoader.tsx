@@ -1,0 +1,88 @@
+import React, { Suspense, useMemo } from 'react';
+import { useGLTF } from '@react-three/drei';
+import * as THREE from 'three';
+import type { GlbModelConfig } from '../types/scada';
+
+class GlbErrorBoundary extends React.Component<
+  { fallback: React.ReactNode; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { fallback: React.ReactNode; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
+function LoadedGlbMesh({
+  config,
+  targetSize
+}: {
+  config: GlbModelConfig;
+  targetSize: [number, number, number];
+}) {
+  const { scene } = useGLTF(config.url);
+
+  const normalized = useMemo(() => {
+    const clone = scene.clone(true);
+    clone.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const m = child as THREE.Mesh;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        if (m.material && (m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+          (m.material as THREE.MeshStandardMaterial).envMapIntensity = 1.25;
+        }
+      }
+    });
+
+    // Auto-normalize uploaded CAD model bounding box to fit asset footprint on Y=0
+    const box = new THREE.Box3().setFromObject(clone);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+    const targetMax = Math.max(targetSize[0], targetSize[1], targetSize[2]);
+    const autoScale = (targetMax / maxDim) * (config.scale ?? 1);
+
+    clone.scale.setScalar(autoScale);
+    clone.position.set(
+      -center.x * autoScale + (config.offset?.[0] ?? 0),
+      -box.min.y * autoScale + (config.offset?.[1] ?? 0),
+      -center.z * autoScale + (config.offset?.[2] ?? 0)
+    );
+    if (config.rotation) {
+      clone.rotation.set(config.rotation[0], config.rotation[1], config.rotation[2]);
+    }
+    return clone;
+  }, [scene, config.scale, config.offset, config.rotation, targetSize]);
+
+  return <primitive object={normalized} />;
+}
+
+export function AssetModelLoader({
+  config,
+  targetSize,
+  fallback
+}: {
+  config: GlbModelConfig | null;
+  targetSize: [number, number, number];
+  fallback: React.ReactNode;
+}) {
+  if (!config) return <>{fallback}</>;
+  return (
+    <GlbErrorBoundary fallback={fallback}>
+      <Suspense fallback={fallback}>
+        <LoadedGlbMesh config={config} targetSize={targetSize} />
+      </Suspense>
+    </GlbErrorBoundary>
+  );
+}
