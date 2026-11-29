@@ -271,30 +271,90 @@ export function ColdRoom({
         </group>
       )}
 
-      {/* Blast Freezer Tunnel Interior */}
+      {/* Blast Freezer Tunnel Interior — Real CAD Evaporators + Air-Channel Pallet Stacks */}
       {cutaway && isTunnel && (
         <group>
+          {/* Stainless Plenum Support Frame & Drip Tray */}
+          <mesh position={[0, 0.14, -0.78]} receiveShadow>
+            <boxGeometry args={[9.2, 0.08, 0.95]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.86} roughness={0.28} />
+          </mesh>
+          <mesh position={[0, 2.75, -0.78]}>
+            <boxGeometry args={[9.2, 0.08, 0.85]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.24} />
+          </mesh>
+
+          {/* 3x Real CAD High-Velocity Evaporators */}
+          <PropErrorBoundary fallback={null}>
+            <Suspense fallback={null}>
+              {[-3.1, 0, 3.1].map((tx) => (
+                <NormalizedProp
+                  key={`tun-evap-${tx}`}
+                  url="/models/evaporator-unit.glb"
+                  position={[tx, 1.35, -0.74]}
+                  rotation={[-Math.PI / 2, 0, 0]}
+                  targetHeight={1.25}
+                />
+              ))}
+            </Suspense>
+          </PropErrorBoundary>
+
+          {/* 3x Blast-Freezing Euro-Pallets with Individual Air-Spaced Cartons */}
           {[-3.1, 0, 3.1].map((tx) => (
-            <group key={tx} position={[tx, 0, 0]}>
-              <mesh position={[0, 1.45, -0.72]} castShadow>
-                <boxGeometry args={[2.25, 2.4, 0.62]} />
-                <meshStandardMaterial
-                  color={asset.defrost ? '#fb923c' : '#e2e8f0'}
-                  map={tex.steelMap}
-                  metalness={0.88}
-                  roughness={0.2}
-                />
+            <group key={`tun-pallet-${tx}`} position={[tx, 0.1, 0.48]}>
+              {/* Pallet runners & deck */}
+              {[-0.45, 0, 0.45].map((rz) => (
+                <mesh key={`r-${rz}`} position={[0, 0.04, rz]} castShadow>
+                  <boxGeometry args={[1.45, 0.08, 0.11]} />
+                  <meshStandardMaterial color="#785e3e" roughness={0.86} metalness={0.04} />
+                </mesh>
+              ))}
+              <mesh position={[0, 0.1, 0]} castShadow receiveShadow>
+                <boxGeometry args={[1.48, 0.04, 1.06]} />
+                <meshStandardMaterial color="#967852" roughness={0.84} metalness={0.04} />
               </mesh>
-              <mesh position={[0, 0.94, 0.42]} castShadow>
-                <boxGeometry args={[1.55, 1.52, 0.88]} />
-                <meshStandardMaterial
-                  color={lens === 'thermal' ? tempToColdHex(asset.temp + 2) : '#efeae2'}
-                  map={tex.cargoMap}
-                  roughness={0.5}
-                />
-              </mesh>
+              {/* Stacked neutral cartons with blast-air spacer grates */}
+              {[0.28, 0.64, 1.0].map((ly, li) => (
+                <group key={`layer-${li}`} position={[0, ly, 0]}>
+                  {[-0.36, 0.36].map((cx) =>
+                    [-0.25, 0.25].map((cz) => (
+                      <mesh key={`box-${cx}-${cz}`} position={[cx, 0, cz]} castShadow receiveShadow>
+                        <boxGeometry args={[0.66, 0.28, 0.44]} />
+                        <meshStandardMaterial
+                          color={
+                            lens === 'thermal'
+                              ? tempToColdHex(asset.temp + li * 2)
+                              : li % 2 === 0
+                                ? '#d6ccb8'
+                                : '#cbd5e1'
+                          }
+                          roughness={0.68}
+                          metalness={0.05}
+                        />
+                      </mesh>
+                    ))
+                  )}
+                  {li < 2 && (
+                    <mesh position={[0, 0.16, 0]}>
+                      <boxGeometry args={[1.42, 0.025, 0.96]} />
+                      <meshStandardMaterial color="#475569" metalness={0.65} roughness={0.4} />
+                    </mesh>
+                  )}
+                </group>
+              ))}
             </group>
           ))}
+
+          {/* Tunnel Ceiling LED Strip */}
+          <mesh position={[0, sy - 0.16, 0.35]}>
+            <boxGeometry args={[7.8, 0.04, 0.12]} />
+            <meshStandardMaterial
+              color="#f0f9ff"
+              emissive="#bae6fd"
+              emissiveIntensity={cinemaNight ? 1.8 : 0.8}
+              toneMapped={false}
+            />
+          </mesh>
         </group>
       )}
 
