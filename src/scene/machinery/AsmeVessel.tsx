@@ -72,8 +72,8 @@ export function AsmeVessel({
             map={tex.steelMap}
             bumpMap={tex.steelBump}
             bumpScale={0.015}
-            metalness={0.92}
-            roughness={0.18}
+            metalness={0.82}
+            roughness={0.24}
           />
         </mesh>
         {/* Hemispherical Dished Heads */}
@@ -83,8 +83,8 @@ export function AsmeVessel({
             <meshStandardMaterial
               color={vesselColor}
               map={tex.steelMap}
-              metalness={0.92}
-              roughness={0.18}
+              metalness={0.82}
+              roughness={0.24}
             />
           </mesh>
         ))}

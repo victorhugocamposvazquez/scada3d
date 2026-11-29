@@ -6,28 +6,28 @@ export const CAMERA_PRESETS: Record<
 > = {
   overview: {
     label: 'Planta',
-    position: [-12.5, 10.6, 17.8],
-    target: [0.3, 1.4, 0.3]
+    position: [-10.8, 6.2, 13.8],
+    target: [0.4, 1.5, 0.2]
   },
   engine: {
     label: 'Máquinas',
-    position: [-1.4, 3.2, 7.6],
-    target: [-6.4, 1.4, 0.2]
+    position: [-2.2, 2.35, 6.9],
+    target: [-6.8, 1.35, 0.4]
   },
   chambers: {
     label: 'Cámaras',
-    position: [1.5, 4.8, 12.6],
-    target: [5.2, 1.7, 3.2]
+    position: [1.4, 3.6, 11.4],
+    target: [5.4, 1.65, 3.4]
   },
   condensers: {
     label: 'Condens.',
-    position: [10.8, 6.2, 3.6],
-    target: [4.8, 1.9, -4.8]
+    position: [10.4, 5.2, 2.8],
+    target: [4.8, 1.85, -4.8]
   },
   walkthrough: {
     label: 'Recorrido',
-    position: [-1.2, 1.9, 8.8],
-    target: [-3.2, 1.5, -1.6]
+    position: [-1.4, 1.75, 8.2],
+    target: [-3.8, 1.45, -1.2]
   }
 };
 

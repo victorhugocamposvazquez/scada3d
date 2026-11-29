@@ -62,13 +62,13 @@ export function ScrewCompressor({
     lens === 'thermal'
       ? tempToThermalHex(asset.dischargeTemp)
       : lens === 'flow'
-        ? '#26303d'
+        ? '#334155'
         : asset.id === 'COMP-03'
-          ? '#164e63'
-          : '#123e6b';
+          ? '#0e7490'
+          : '#1a5699';
 
   const stainlessColor =
-    lens === 'thermal' ? tempToThermalHex(asset.oilTemp + 15) : lens === 'flow' ? '#3a4656' : '#dce4ec';
+    lens === 'thermal' ? tempToThermalHex(asset.oilTemp + 15) : lens === 'flow' ? '#475569' : '#e2e9f0';
 
   const beaconColor =
     asset.status === 'error'
@@ -100,15 +100,15 @@ export function ScrewCompressor({
       {/* Heavy Deep-Blue Structural I-Beam Skid Base (matches concept render!) */}
       <mesh position={[0, 0.25, 0]} castShadow receiveShadow>
         <boxGeometry args={[3.22, 0.18, 1.66]} />
-        <meshStandardMaterial color={motorBaseColor} metalness={0.72} roughness={0.34} />
+        <meshStandardMaterial color={motorBaseColor} metalness={0.44} roughness={0.34} />
       </mesh>
       <mesh position={[0, 0.25, 0.84]} castShadow>
         <boxGeometry args={[3.22, 0.04, 0.08]} />
-        <meshStandardMaterial color="#0f2942" metalness={0.82} roughness={0.28} />
+        <meshStandardMaterial color="#133a66" metalness={0.55} roughness={0.3} />
       </mesh>
       <mesh position={[0, 0.25, -0.84]} castShadow>
         <boxGeometry args={[3.22, 0.04, 0.08]} />
-        <meshStandardMaterial color="#0f2942" metalness={0.82} roughness={0.28} />
+        <meshStandardMaterial color="#133a66" metalness={0.55} roughness={0.3} />
       </mesh>
 
       {/* Vibrating Motor + Screw Block Sub-Assembly */}
@@ -116,7 +116,7 @@ export function ScrewCompressor({
         {/* Cast-Iron Main Electric Motor Stator Barrel */}
         <mesh position={[-0.72, 0.9, 0]} rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
           <cylinderGeometry args={[0.5, 0.5, 1.34, 28]} />
-          <meshStandardMaterial color={motorBaseColor} metalness={0.68} roughness={0.34} />
+          <meshStandardMaterial color={motorBaseColor} metalness={0.42} roughness={0.35} />
         </mesh>
 
         {/* Real 3D Radial Cooling Fin Rings around Motor Stator */}
@@ -128,7 +128,7 @@ export function ScrewCompressor({
             castShadow
           >
             <cylinderGeometry args={[0.545, 0.545, 0.032, 24]} />
-            <meshStandardMaterial color={motorBaseColor} metalness={0.74} roughness={0.32} />
+            <meshStandardMaterial color={motorBaseColor} metalness={0.48} roughness={0.32} />
           </mesh>
         ))}
 
