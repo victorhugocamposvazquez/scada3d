@@ -232,41 +232,31 @@ export function ColdRoom({
             </Suspense>
           </PropErrorBoundary>
 
-          {/* Dual Ceiling Güntner-Style Industrial Evaporators with Drip Pan & Wire Fan Guards */}
-          {[-1.12, 1.12].map((ex) => (
-            <group key={ex} position={[ex, sy - 0.68, -sz / 2 + 0.58]}>
-              <mesh castShadow>
-                <boxGeometry args={[1.52, 0.58, 0.62]} />
-                <meshStandardMaterial
-                  color={asset.defrost ? '#fb923c' : '#dce4ec'}
-                  emissive={asset.defrost ? '#ea580c' : '#000000'}
-                  emissiveIntensity={asset.defrost ? 1.0 : 0}
-                  map={tex.steelMap}
-                  metalness={0.82}
-                  roughness={0.25}
-                />
-              </mesh>
-              {/* Condensate Drain Pan */}
-              <mesh position={[0, -0.31, 0]}>
-                <boxGeometry args={[1.56, 0.04, 0.66]} />
-                <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.28} />
-              </mesh>
-              {[-0.4, 0.4].map((fx) => (
-                <group key={fx} position={[fx, 0, 0.32]}>
-                  <mesh rotation={[Math.PI / 2, 0, 0]}>
-                    <cylinderGeometry args={[0.21, 0.21, 0.05, 18]} />
-                    <meshStandardMaterial color="#0f172a" metalness={0.6} roughness={0.5} />
+          {/* Dual Real CAD Ceiling Evaporators (/models/evaporator-unit.glb, 348 KB Draco) */}
+          <PropErrorBoundary
+            fallback={
+              <group>
+                {[-1.12, 1.12].map((ex) => (
+                  <mesh key={ex} position={[ex, sy - 0.68, -sz / 2 + 0.58]} castShadow>
+                    <boxGeometry args={[1.52, 0.58, 0.62]} />
+                    <meshStandardMaterial color="#dce4ec" metalness={0.82} roughness={0.25} />
                   </mesh>
-                  {[0.1, 0.17].map((gr) => (
-                    <mesh key={gr} position={[0, 0, 0.03]}>
-                      <torusGeometry args={[gr, 0.008, 6, 20]} />
-                      <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.22} />
-                    </mesh>
-                  ))}
-                </group>
+                ))}
+              </group>
+            }
+          >
+            <Suspense fallback={null}>
+              {[-1.12, 1.12].map((ex) => (
+                <NormalizedProp
+                  key={ex}
+                  url="/models/evaporator-unit.glb"
+                  position={[ex, sy - 0.72, -sz / 2 + 0.72]}
+                  rotation={[-Math.PI / 2, 0, 0]}
+                  targetHeight={0.56}
+                />
               ))}
-            </group>
-          ))}
+            </Suspense>
+          </PropErrorBoundary>
 
           {/* Interior Cold-Room LED Strip */}
           <mesh position={[0, sy - 0.16, 0.3]}>
