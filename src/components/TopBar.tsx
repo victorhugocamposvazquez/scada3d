@@ -220,38 +220,6 @@ export function TopBar() {
       </div>
       </header>
 
-      {/* Fixed Active Installation Strip directly below the logo/header */}
-      <div className="relative z-30 h-7 shrink-0 px-2.5 sm:px-4 bg-[#0a101b] border-b border-slate-800/90 flex items-center justify-between gap-2 text-[11px]">
-        <button
-          type="button"
-          onClick={() => setProjectsOpen(true)}
-          className="flex items-center gap-1.5 text-slate-200 hover:text-white truncate transition group"
-          title="Abrir Mis Instalaciones (cambiar o crear nueva)"
-        >
-          <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span className="text-slate-400 hidden sm:inline">Instalación:</span>
-          <strong className="font-semibold text-white group-hover:text-sky-300 truncate">
-            {activeProject?.name ?? 'Instalación'}
-          </strong>
-          <span className="hidden md:inline text-slate-500">·</span>
-          <span className="hidden md:inline text-slate-400 truncate">
-            {activeProject?.client} ({activeProject?.location})
-          </span>
-          <span className="hidden sm:inline px-1.5 py-0.2 rounded bg-slate-800/90 text-sky-300 text-[10px] font-medium">
-            {activeProject?.systemType}
-          </span>
-          <ChevronDown className="w-3 h-3 text-slate-400 group-hover:text-sky-300 shrink-0" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setProjectsOpen(true)}
-          className="text-[10.5px] font-medium text-sky-300 hover:text-sky-200 shrink-0"
-        >
-          Cambiar / + Nueva
-        </button>
-      </div>
-
       <ProjectsModal open={projectsOpen} onClose={() => setProjectsOpen(false)} />
     </>
   );
