@@ -374,58 +374,8 @@ export function ConstructorWorkspace() {
         </div>
       </aside>
 
-      {/* Center Project Bar + Canvas + Live 3D Split */}
+      {/* Center Flow Bar + Canvas + Live 3D Split */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Project / Installation Selector Bar */}
-        <div className="shrink-0 px-3 py-1.5 border-b border-slate-800 bg-[#0d1422] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <div className="flex items-center gap-1.5 text-xs text-slate-300">
-              <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <select
-                value={activeProjectId}
-                onChange={(e) => {
-                  switchProject(e.target.value);
-                  setTool('move');
-                  setPipeSourceId(null);
-                }}
-                className="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-semibold text-white max-w-[230px]"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.assets.length} eq.)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <span className="hidden md:inline-flex items-center gap-1 text-[11px] text-slate-400">
-              <MapPin className="w-3 h-3 text-slate-500" />
-              {activeProject.client} · {activeProject.location} ·{' '}
-              <strong className="text-sky-300 font-medium">{activeProject.systemType}</strong>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setNewProjOpen(true)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-semibold"
-            >
-              <FolderPlus className="w-3.5 h-3.5" />
-              Nueva Instalación
-            </button>
-            {projects.length > 1 && !activeProject.isDemo && (
-              <button
-                type="button"
-                onClick={() => deleteProject(activeProject.id)}
-                className="p-1.5 rounded-lg border border-red-500/40 text-red-300 hover:bg-red-950/50"
-                title="Eliminar esta instalación"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
 
         {/* Guided 4-Step Flow Indicator */}
         <div className="shrink-0 px-3 py-1.5 border-b border-slate-800/80 bg-[#090f1a] flex flex-wrap items-center gap-2 text-[11px]">
