@@ -4,6 +4,7 @@ import { usePlantStore } from '../../store/usePlantStore';
 import type { Lens3D, VesselAsset } from '../../types/scada';
 import { AssetModelLoader } from '../AssetModelLoader';
 import { getIndustrialTextures } from '../textures';
+import { BoltedFlange, createAsmeVesselGeometry, DialPressureGauge } from './cadPrimitives';
 
 export function AsmeVessel({
   asset,
@@ -21,6 +22,8 @@ export function AsmeVessel({
   onHover: (v: boolean) => void;
 }) {
   const tex = useMemo(() => getIndustrialTextures(), []);
+  const drumGeo = useMemo(() => createAsmeVesselGeometry(0.88, 2.24, 0.38, 36), []);
+  const domeGeo = useMemo(() => createAsmeVesselGeometry(0.34, 0.72, 0.36, 26), []);
   const glbOverrides = usePlantStore((s) => s.glbOverrides);
   const glbConfig = resolveGlbConfig(asset.id, asset.type, glbOverrides);
 
@@ -40,6 +43,8 @@ export function AsmeVessel({
   const liquidHeight = Math.max(0.1, (asset.levelPct / 100) * 1.38);
   const ringColor =
     asset.status === 'error' ? '#ef4444' : asset.status === 'warn' ? '#f59e0b' : '#38bdf8';
+
+  const needleAngle = -1.1 + Math.min(1, Math.max(0, asset.pressureBar / 16)) * 2.2;
 
   const proceduralAssembly = (
     <group>
@@ -63,77 +68,65 @@ export function AsmeVessel({
         </group>
       ))}
 
-      {/* Main Brushed Stainless ASME Horizontal Pressure Drum */}
+      {/* Main Brushed Stainless ASME Horizontal Pressure Drum (LatheGeometry torispherical heads!) */}
       <group position={[0, 1.54, 0]}>
-        <mesh rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[0.88, 0.88, 2.34, 32]} />
+        <mesh geometry={drumGeo} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
           <meshStandardMaterial
             color={vesselColor}
             map={tex.steelMap}
             bumpMap={tex.steelBump}
             bumpScale={0.015}
             metalness={0.82}
-            roughness={0.24}
+            roughness={0.23}
           />
         </mesh>
-        {/* Hemispherical Dished Heads */}
-        {[-1.17, 1.17].map((ez) => (
-          <mesh key={ez} position={[0, 0, ez]} scale={[1, 1, 0.64]} castShadow>
-            <sphereGeometry args={[0.88, 24, 18]} />
+
+        {/* Polished Reinforcing Girth Bands */}
+        {[-0.78, 0, 0.78].map((gz) => (
+          <mesh key={gz} position={[0, 0, gz]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.905, 0.905, 0.055, 36]} />
+            <meshStandardMaterial color="#eef4fa" metalness={0.94} roughness={0.14} />
+          </mesh>
+        ))}
+
+        {/* Bolted 12-Bolt Side ASME Manway Hatch Cover */}
+        <mesh position={[0, 0, 1.52]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.3, 0.3, 0.18, 22]} />
+          <meshStandardMaterial color="#1f2937" metalness={0.84} roughness={0.28} />
+        </mesh>
+        <BoltedFlange
+          position={[0, 0, 1.62]}
+          rotation={[Math.PI / 2, 0, 0]}
+          radius={0.35}
+          thickness={0.05}
+          boltCount={12}
+          color="#334155"
+        />
+
+        {/* Top Suction Dome + 3-Way Valve + Dual Safety Relief Valve Tree */}
+        <group position={[0, 1.0, -0.55]}>
+          <mesh geometry={domeGeo} castShadow>
             <meshStandardMaterial
               color={vesselColor}
               map={tex.steelMap}
               metalness={0.82}
-              roughness={0.24}
+              roughness={0.23}
             />
           </mesh>
-        ))}
-        {/* Polished Reinforcing Girth Bands */}
-        {[-0.78, 0, 0.78].map((gz) => (
-          <mesh key={gz} position={[0, 0, gz]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.905, 0.905, 0.055, 32]} />
-            <meshStandardMaterial color="#eef4fa" metalness={0.96} roughness={0.12} />
-          </mesh>
-        ))}
-
-        {/* Bolted Side ASME Manway Hatch Cover */}
-        <mesh position={[0, 0, 1.66]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-          <cylinderGeometry args={[0.34, 0.34, 0.14, 20]} />
-          <meshStandardMaterial color="#1f2937" metalness={0.86} roughness={0.28} />
-        </mesh>
-        <mesh position={[0, 0, 1.74]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.29, 0.04, 10, 20]} />
-          <meshStandardMaterial color="#e2e8f0" metalness={0.94} roughness={0.18} />
-        </mesh>
-
-        {/* Top Suction Dome + Dual Safety Relief Valve Tree (Y-manifold) */}
-        <group position={[0, 1.0, -0.55]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[0.34, 0.34, 0.86, 22]} />
-            <meshStandardMaterial
-              color={vesselColor}
-              map={tex.steelMap}
-              metalness={0.92}
-              roughness={0.18}
-            />
-          </mesh>
-          <mesh position={[0, 0.44, 0]} scale={[1, 0.65, 1]}>
-            <sphereGeometry args={[0.34, 20, 14]} />
-            <meshStandardMaterial color={vesselColor} metalness={0.92} roughness={0.18} />
-          </mesh>
-          <mesh position={[0, 0.72, 0]}>
+          <mesh position={[0, 0.56, 0]}>
             <cylinderGeometry args={[0.048, 0.048, 0.36, 12]} />
             <meshStandardMaterial color="#1f2937" metalness={0.85} roughness={0.28} />
           </mesh>
+          <BoltedFlange position={[0, 0.52, 0]} radius={0.13} thickness={0.035} boltCount={6} />
           {[-0.18, 0.18].map((rx) => (
-            <mesh key={rx} position={[rx, 0.94, 0]}>
+            <mesh key={rx} position={[rx, 0.8, 0]}>
               <cylinderGeometry args={[0.058, 0.058, 0.24, 12]} />
               <meshStandardMaterial color="#dc2626" metalness={0.62} roughness={0.28} />
             </mesh>
           ))}
         </group>
 
-        {/* Illuminated Magnetic Sight-Glass Level Column */}
+        {/* Illuminated Magnetic Sight-Glass Level Column + Analog Pressure Gauge */}
         <mesh position={[0.94, 0, 0.36]} castShadow>
           <boxGeometry args={[0.14, 1.5, 0.16]} />
           <meshStandardMaterial color="#1f2937" metalness={0.84} roughness={0.28} />
@@ -148,6 +141,11 @@ export function AsmeVessel({
             toneMapped={false}
           />
         </mesh>
+        <DialPressureGauge
+          position={[0.96, 0.94, 0.36]}
+          rotation={[0, Math.PI / 2, 0]}
+          needleAngle={needleAngle}
+        />
       </group>
 
       {/* Twin Hermetic NH3 Liquid Recirculation Pumps under SEP-01 */}
@@ -159,13 +157,17 @@ export function AsmeVessel({
               <meshStandardMaterial color="#6b7280" map={tex.concreteMap} roughness={0.85} />
             </mesh>
             <mesh position={[0.04, 0.38, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-              <cylinderGeometry args={[0.2, 0.2, 0.66, 20]} />
-              <meshStandardMaterial color="#123e6b" metalness={0.76} roughness={0.3} />
+              <cylinderGeometry args={[0.2, 0.2, 0.66, 22]} />
+              <meshStandardMaterial color="#1a5699" metalness={0.5} roughness={0.32} />
             </mesh>
-            <mesh position={[0.44, 0.38, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-              <cylinderGeometry args={[0.15, 0.15, 0.14, 16]} />
-              <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.2} />
-            </mesh>
+            <BoltedFlange
+              position={[0.42, 0.38, 0]}
+              rotation={[0, 0, Math.PI / 2]}
+              radius={0.19}
+              thickness={0.045}
+              boltCount={8}
+              color="#cbd5e1"
+            />
           </group>
         ))}
     </group>

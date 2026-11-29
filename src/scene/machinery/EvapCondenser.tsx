@@ -99,37 +99,41 @@ export function EvapCondenser({
         </mesh>
       ))}
 
-      {/* External Water Recirculation Pump + Vertical Spray Header Riser */}
+      {/* External Water Recirculation Pump + Bolted Flange + Vertical Spray Header Riser */}
       <mesh position={[-sx / 2 - 0.22, 0.36, 0.4]} rotation={[0, 0, Math.PI / 2]} castShadow>
         <cylinderGeometry args={[0.18, 0.18, 0.42, 18]} />
-        <meshStandardMaterial color="#123e6b" metalness={0.76} roughness={0.3} />
+        <meshStandardMaterial color="#1a5699" metalness={0.5} roughness={0.32} />
       </mesh>
       <mesh position={[-sx / 2 - 0.14, 1.38, 0.4]} castShadow>
         <cylinderGeometry args={[0.058, 0.058, 2.02, 14]} />
         <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.2} />
       </mesh>
 
-      {/* Dual Shrouded Axial Fan Cowls + Spinning 5-Blade Rotors */}
+      {/* Dual Shrouded Axial Fan Cowls + Spinning 5-Blade Rotors + Wire Guard Rings */}
       {[-0.92, 0.92].map((ox, idx) => (
         <group key={ox} position={[ox, 2.78, 0]}>
           <mesh castShadow>
-            <cylinderGeometry args={[0.78, 0.82, 0.48, 24]} />
+            <cylinderGeometry args={[0.78, 0.82, 0.48, 26]} />
             <meshStandardMaterial color="#27313d" metalness={0.82} roughness={0.3} />
           </mesh>
           <mesh position={[0, 0.06, 0]}>
             <cylinderGeometry args={[0.68, 0.68, 0.4, 22]} />
             <meshStandardMaterial color="#0b0f17" metalness={0.3} roughness={0.8} />
           </mesh>
+          {/* Protective Concentric Wire Fan Guard Rings */}
+          {[0.28, 0.48, 0.66].map((gr) => (
+            <mesh key={gr} position={[0, 0.27, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[gr, 0.012, 8, 28]} />
+              <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.22} />
+            </mesh>
+          ))}
           <group ref={idx === 0 ? fan1Ref : fan2Ref} position={[0, 0.19, 0]}>
             <mesh>
               <cylinderGeometry args={[0.15, 0.15, 0.12, 16]} />
               <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.18} />
             </mesh>
             {[0, 1, 2, 3, 4].map((b) => (
-              <mesh
-                key={b}
-                rotation={[0.2, b * ((Math.PI * 2) / 5), 0]}
-              >
+              <mesh key={b} rotation={[0.2, b * ((Math.PI * 2) / 5), 0]}>
                 <boxGeometry args={[1.24, 0.028, 0.13]} />
                 <meshStandardMaterial color="#d5dde6" metalness={0.88} roughness={0.22} />
               </mesh>

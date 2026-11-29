@@ -4,30 +4,7 @@ import * as THREE from 'three';
 import { PIPES_3D } from '../../data/defaultPlant';
 import type { Lens3D, PipeKind, PipeRoute3D } from '../../types/scada';
 import { getIndustrialTextures } from '../textures';
-
-interface SegMeta {
-  mid: [number, number, number];
-  quat: THREE.Quaternion;
-  len: number;
-  start: [number, number, number];
-  end: [number, number, number];
-}
-
-function computeSegments(pts: [number, number, number][]): SegMeta[] {
-  const up = new THREE.Vector3(0, 1, 0);
-  const segs: SegMeta[] = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = new THREE.Vector3(...pts[i]);
-    const b = new THREE.Vector3(...pts[i + 1]);
-    const dir = b.clone().sub(a);
-    const len = dir.length();
-    if (len < 0.001) continue;
-    const quat = new THREE.Quaternion().setFromUnitVectors(up, dir.clone().normalize());
-    const mid = a.clone().add(b).multiplyScalar(0.5);
-    segs.push({ mid: [mid.x, mid.y, mid.z], quat, len, start: pts[i], end: pts[i + 1] });
-  }
-  return segs;
-}
+import { BoltedFlange, createRoundedPipeCurve } from './cadPrimitives';
 
 function pipeColors(
   kind: PipeKind,
@@ -44,12 +21,12 @@ function pipeColors(
   }
   // Authentic industrial aluminum-clad & painted steel ammonia piping (DIN 2403 color bands)
   if (kind === 'hot')
-    return { base: '#b8c4d0', flange: '#475569', band: '#b91c1c', emissive: '#000000', emInt: 0 };
+    return { base: '#b8c4d0', flange: '#334155', band: '#b91c1c', emissive: '#000000', emInt: 0 };
   if (kind === 'liquid')
-    return { base: '#c2ccd6', flange: '#475569', band: '#ca8a04', emissive: '#000000', emInt: 0 };
+    return { base: '#c2ccd6', flange: '#334155', band: '#ca8a04', emissive: '#000000', emInt: 0 };
   if (kind === 'cold')
-    return { base: '#d6dfe8', flange: '#64748b', band: '#0284c7', emissive: '#000000', emInt: 0 };
-  return { base: '#c8d2dc', flange: '#475569', band: '#1d4ed8', emissive: '#000000', emInt: 0 };
+    return { base: '#d6dfe8', flange: '#475569', band: '#0284c7', emissive: '#000000', emInt: 0 };
+  return { base: '#c8d2dc', flange: '#334155', band: '#1d4ed8', emissive: '#000000', emInt: 0 };
 }
 
 function FlowPulses({ pipe, activeFactor }: { pipe: PipeRoute3D; activeFactor: number }) {
@@ -114,57 +91,85 @@ function FlowPulses({ pipe, activeFactor }: { pipe: PipeRoute3D; activeFactor: n
   );
 }
 
+interface StraightMeta {
+  mid: [number, number, number];
+  quat: THREE.Quaternion;
+  euler: [number, number, number];
+  len: number;
+  start: [number, number, number];
+}
+
+function getStraightMeta(pts: [number, number, number][]): StraightMeta[] {
+  const up = new THREE.Vector3(0, 1, 0);
+  const out: StraightMeta[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = new THREE.Vector3(...pts[i]);
+    const b = new THREE.Vector3(...pts[i + 1]);
+    const dir = b.clone().sub(a);
+    const len = dir.length();
+    if (len < 0.01) continue;
+    const quat = new THREE.Quaternion().setFromUnitVectors(up, dir.clone().normalize());
+    const e = new THREE.Euler().setFromQuaternion(quat);
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    out.push({ mid: [mid.x, mid.y, mid.z], quat, euler: [e.x, e.y, e.z], len, start: pts[i] });
+  }
+  return out;
+}
+
 export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: number }) {
   const tex = useMemo(() => getIndustrialTextures(), []);
-  const routes = useMemo(
-    () => PIPES_3D.map((p) => ({ pipe: p, segs: computeSegments(p.points) })),
-    []
-  );
-
   const rMult = lens === 'flow' ? 1.1 : 1.0;
+
+  const builtPipes = useMemo(
+    () =>
+      PIPES_3D.map((pipe) => {
+        const curve = createRoundedPipeCurve(pipe.points, 0.34);
+        const tubeGeo = new THREE.TubeGeometry(curve, 72, pipe.radius * rMult, 16, false);
+        const straights = getStraightMeta(pipe.points);
+        return { pipe, tubeGeo, straights };
+      }),
+    [rMult]
+  );
 
   return (
     <group>
-      {routes.map(({ pipe, segs }) => {
+      {builtPipes.map(({ pipe, tubeGeo, straights }) => {
         const c = pipeColors(pipe.kind, lens);
         const r = pipe.radius * rMult;
 
         return (
           <group key={pipe.id}>
-            {segs.map((s, idx) => (
-              <group key={idx}>
-                {/* Brushed Aluminum-Clad Insulated Pipe Run */}
-                <mesh position={s.mid} quaternion={s.quat} castShadow receiveShadow>
-                  <cylinderGeometry args={[r, r, s.len, 20]} />
-                  <meshStandardMaterial
-                    color={c.base}
-                    map={tex.steelMap}
-                    metalness={0.82}
-                    roughness={0.26}
-                    emissive={c.emissive}
-                    emissiveIntensity={c.emInt}
-                  />
-                </mesh>
+            {/* True Continuous Smooth Swept 90° Pipe Run (TubeGeometry — zero sphere corners!) */}
+            <mesh geometry={tubeGeo} castShadow receiveShadow>
+              <meshStandardMaterial
+                color={c.base}
+                map={tex.steelMap}
+                metalness={0.82}
+                roughness={0.25}
+                emissive={c.emissive}
+                emissiveIntensity={c.emInt}
+              />
+            </mesh>
 
-                {/* Crisp DIN-2403 Identification Ring Band */}
+            {/* DIN-2403 Identification Rings, Bolted Flanges & Isolation Valve Handwheels */}
+            {straights.map((s, idx) => (
+              <group key={idx}>
                 {s.len > 1.5 && (
                   <mesh position={s.mid} quaternion={s.quat}>
-                    <cylinderGeometry args={[r * 1.06, r * 1.06, 0.16, 20]} />
+                    <cylinderGeometry args={[r * 1.06, r * 1.06, 0.18, 20]} />
                     <meshStandardMaterial color={c.band} metalness={0.35} roughness={0.42} />
                   </mesh>
                 )}
 
-                {/* Smooth Industrial 90° Elbow + Bolted Flange Collar */}
-                <mesh position={s.end} castShadow>
-                  <sphereGeometry args={[r * 1.05, 16, 14]} />
-                  <meshStandardMaterial color={c.base} metalness={0.82} roughness={0.26} />
-                </mesh>
-                <mesh position={s.start} quaternion={s.quat}>
-                  <cylinderGeometry args={[r * 1.32, r * 1.32, 0.055, 18]} />
-                  <meshStandardMaterial color={c.flange} metalness={0.84} roughness={0.32} />
-                </mesh>
+                <BoltedFlange
+                  position={s.start}
+                  rotation={s.euler}
+                  radius={r * 1.48}
+                  thickness={0.045}
+                  boltCount={6}
+                  color={c.flange}
+                />
 
-                {/* Manual Isolation Valve Handwheel on Main Runs */}
                 {s.len > 3.2 && idx === 1 && (
                   <group position={[s.mid[0], s.mid[1] + 0.28, s.mid[2]]}>
                     <mesh position={[0, -0.14, 0]}>
