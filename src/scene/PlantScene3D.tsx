@@ -217,6 +217,7 @@ function PlantWorld({ navMode }: { navMode: 'orbit' | 'pan' }) {
   const showPins3d = usePlantStore((s) => s.showPins3d);
   const nh3Ppm = usePlantStore((s) => s.nh3Ppm);
   const selectAsset = usePlantStore((s) => s.selectAsset);
+  const focusAssetIn3D = usePlantStore((s) => s.focusAssetIn3D);
   const setHoveredId = usePlantStore((s) => s.setHoveredId);
 
   const compActivity = Math.max(
@@ -261,59 +262,67 @@ function PlantWorld({ navMode }: { navMode: 'orbit' | 'pan' }) {
         const isHov = asset.id === hoveredId;
         const onSelect = () => selectAsset(asset.id, false, true);
         const onHover = (v: boolean) => setHoveredId(v ? asset.id : null);
+        const onDblClick = (e: { stopPropagation: () => void }) => {
+          e.stopPropagation();
+          focusAssetIn3D(asset.id);
+        };
 
         if (asset.type === 'compressor') {
           return (
-            <ScrewCompressor
-              key={asset.id}
-              asset={asset as CompressorAsset}
-              lens={lens3d}
-              isSelected={isSel}
-              isHovered={isHov}
-              nh3Leak={nh3Ppm > 15}
-              onSelect={onSelect}
-              onHover={onHover}
-            />
+            <group key={asset.id} onDoubleClick={onDblClick}>
+              <ScrewCompressor
+                asset={asset as CompressorAsset}
+                lens={lens3d}
+                isSelected={isSel}
+                isHovered={isHov}
+                nh3Leak={nh3Ppm > 15}
+                onSelect={onSelect}
+                onHover={onHover}
+              />
+            </group>
           );
         }
         if (asset.type === 'vessel') {
           return (
-            <AsmeVessel
-              key={asset.id}
-              asset={asset as VesselAsset}
-              lens={lens3d}
-              isSelected={isSel}
-              isHovered={isHov}
-              onSelect={onSelect}
-              onHover={onHover}
-            />
+            <group key={asset.id} onDoubleClick={onDblClick}>
+              <AsmeVessel
+                asset={asset as VesselAsset}
+                lens={lens3d}
+                isSelected={isSel}
+                isHovered={isHov}
+                onSelect={onSelect}
+                onHover={onHover}
+              />
+            </group>
           );
         }
         if (asset.type === 'condenser') {
           return (
-            <EvapCondenser
-              key={asset.id}
-              asset={asset as CondenserAsset}
+            <group key={asset.id} onDoubleClick={onDblClick}>
+              <EvapCondenser
+                asset={asset as CondenserAsset}
+                lens={lens3d}
+                isSelected={isSel}
+                isHovered={isHov}
+                onSelect={onSelect}
+                onHover={onHover}
+              />
+            </group>
+          );
+        }
+        return (
+          <group key={asset.id} onDoubleClick={onDblClick}>
+            <ColdRoom
+              asset={asset as ChamberAsset}
               lens={lens3d}
+              cutaway={cutaway}
+              cinemaNight={cinemaNight}
               isSelected={isSel}
               isHovered={isHov}
               onSelect={onSelect}
               onHover={onHover}
             />
-          );
-        }
-        return (
-          <ColdRoom
-            key={asset.id}
-            asset={asset as ChamberAsset}
-            lens={lens3d}
-            cutaway={cutaway}
-            cinemaNight={cinemaNight}
-            isSelected={isSel}
-            isHovered={isHov}
-            onSelect={onSelect}
-            onHover={onHover}
-          />
+          </group>
         );
       })}
 
@@ -324,6 +333,7 @@ function PlantWorld({ navMode }: { navMode: 'orbit' | 'pan' }) {
           assets={assets}
           selectedId={selectedId}
           onSelect={(id) => selectAsset(id, false, true)}
+          onFocus={(id) => focusAssetIn3D(id)}
         />
       )}
 
