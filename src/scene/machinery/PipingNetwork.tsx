@@ -2,6 +2,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PIPES_3D } from '../../data/defaultPlant';
+import { usePlantStore } from '../../store/usePlantStore';
 import type { Lens3D, PipeKind, PipeRoute3D } from '../../types/scada';
 import { getIndustrialTextures } from '../textures';
 import { BoltedFlange, createRoundedPipeCurve } from './cadPrimitives';
@@ -118,18 +119,51 @@ function getStraightMeta(pts: [number, number, number][]): StraightMeta[] {
 
 export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: number }) {
   const tex = useMemo(() => getIndustrialTextures(), []);
+  const assets = usePlantStore((s) => s.assets);
+  const customPipes = usePlantStore((s) => s.customPipes);
   const rMult = lens === 'flow' ? 1.1 : 1.0;
 
-  const builtPipes = useMemo(
-    () =>
-      PIPES_3D.map((pipe) => {
-        const curve = createRoundedPipeCurve(pipe.points, 0.34);
-        const tubeGeo = new THREE.TubeGeometry(curve, 72, pipe.radius * rMult, 16, false);
-        const straights = getStraightMeta(pipe.points);
-        return { pipe, tubeGeo, straights };
-      }),
-    [rMult]
-  );
+  const builtPipes = useMemo(() => {
+    const dynamicRoutes: PipeRoute3D[] = customPipes
+      .map((cp, idx) => {
+        const from = assets.find((a) => a.id === cp.fromId);
+        const to = assets.find((a) => a.id === cp.toId);
+        if (!from || !to) return null;
+        const [fx, fy, fz] = from.pos;
+        const [tx, ty, tz] = to.pos;
+        const rackY = 3.25 + (idx % 3) * 0.25;
+        const rawPts: [number, number, number][] = [
+          [fx, fy + Math.min(1.6, from.size[1] * 0.72), fz],
+          [fx, rackY, fz],
+          [tx, rackY, fz],
+          [tx, rackY, tz],
+          [tx, ty + Math.min(1.6, to.size[1] * 0.72), tz]
+        ];
+        const pts: [number, number, number][] = [];
+        for (const p of rawPts) {
+          const prev = pts[pts.length - 1];
+          if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) > 0.12) {
+            pts.push(p);
+          }
+        }
+        if (pts.length < 2) return null;
+        return {
+          id: cp.id,
+          kind: cp.kind,
+          speed: 1.0,
+          radius: 0.085,
+          points: pts
+        };
+      })
+      .filter((r): r is PipeRoute3D => r !== null);
+
+    return [...PIPES_3D, ...dynamicRoutes].map((pipe) => {
+      const curve = createRoundedPipeCurve(pipe.points, 0.34);
+      const tubeGeo = new THREE.TubeGeometry(curve, 72, pipe.radius * rMult, 16, false);
+      const straights = getStraightMeta(pipe.points);
+      return { pipe, tubeGeo, straights };
+    });
+  }, [rMult, assets, customPipes]);
 
   return (
     <group>
