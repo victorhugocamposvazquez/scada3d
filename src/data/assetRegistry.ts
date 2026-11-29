@@ -10,7 +10,7 @@ import type { AssetType, GlbModelConfig } from '../types/scada';
  */
 export const DEFAULT_GLB_BY_TYPE: Partial<Record<AssetType, GlbModelConfig>> = {
   // compressor: { url: '/models/comp-screw.glb', scale: 1, offset: [0, 0, 0] },
-  // vessel:     { url: '/models/vessel-asme.glb', scale: 1, offset: [0, 0, 0] },
+  vessel: { url: '/models/vessel-asme.glb', scale: 1.05, rotation: [0, Math.PI / 2, 0] }
   // condenser:  { url: '/models/condenser-evap.glb', scale: 1, offset: [0, 0, 0] },
 };
 

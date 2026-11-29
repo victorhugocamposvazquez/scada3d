@@ -37,8 +37,14 @@ function LoadedGlbMesh({
         const m = child as THREE.Mesh;
         m.castShadow = true;
         m.receiveShadow = true;
-        if (m.material && (m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-          (m.material as THREE.MeshStandardMaterial).envMapIntensity = 1.15;
+        const mat = m.material as THREE.MeshStandardMaterial;
+        if (mat && mat.isMeshStandardMaterial) {
+          mat.envMapIntensity = 1.25;
+          if (!mat.map) {
+            mat.metalness = Math.max(mat.metalness, 0.78);
+            mat.roughness = Math.min(mat.roughness, 0.28);
+            mat.color.lerp(new THREE.Color('#cfd8e3'), 0.45);
+          }
         }
       }
     });
