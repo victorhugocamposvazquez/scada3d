@@ -539,16 +539,16 @@ export function InspectorPanel() {
             );
           })()}
 
-          {/* PRODUCTION .GLB CAD MODEL INJECTOR */}
-          <div className="rounded-xl bg-slate-900/75 border border-dashed border-slate-600/70 p-3 space-y-2">
+          {/* PRODUCTION .GLB CAD MODEL INJECTOR & CALIBRATOR */}
+          <div className="rounded-xl bg-slate-900/75 border border-dashed border-slate-600/70 p-3 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-200">Modelo CAD 3D (.glb)</span>
+              <span className="text-[11px] font-semibold text-slate-200">Modelo CAD Blender (.glb)</span>
               <span className="text-[10px] font-mono text-sky-400">
                 {glbOverrides[selectedAsset.id] ? 'GLB ACTIVO' : 'Procedural PBR'}
               </span>
             </div>
             <p className="text-[11px] text-slate-400 leading-snug">
-              Sustituye este equipo en vivo por tu propio modelo CAD <code className="text-slate-300">.glb</code> (Mycom, GEA, Bitzer, Evapco).
+              Carga un <code className="text-slate-300">.glb</code> (con o sin compresión Draco) para sustituir este equipo con HDRI y sombras reales.
             </p>
             <input
               ref={fileInputRef}
@@ -564,7 +564,7 @@ export function InspectorPanel() {
                 className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-medium"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>Cargar .glb</span>
+                <span>{glbOverrides[selectedAsset.id] ? 'Cambiar .glb' : 'Cargar .glb'}</span>
               </button>
               {glbOverrides[selectedAsset.id] && (
                 <button
@@ -577,6 +577,56 @@ export function InspectorPanel() {
                 </button>
               )}
             </div>
+
+            {glbOverrides[selectedAsset.id] && (() => {
+              const cfg = glbOverrides[selectedAsset.id];
+              const rotDeg = Math.round(((cfg.rotation?.[1] ?? 0) * 180) / Math.PI);
+              const sc = cfg.scale ?? 1;
+              return (
+                <div className="pt-2 border-t border-slate-700/60 space-y-2">
+                  <div className="text-[10px] font-mono text-emerald-300 truncate">
+                    Archivo: {cfg.fileName ?? 'modelo.glb'}
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] text-slate-300 mb-0.5">
+                      <span>Escala</span>
+                      <span className="font-mono text-sky-300">{sc.toFixed(2)}×</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={2.5}
+                      step={0.05}
+                      value={sc}
+                      onChange={(e) =>
+                        setGlbOverride(selectedAsset.id, { ...cfg, scale: Number(e.target.value) })
+                      }
+                      className="w-full scada-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] text-slate-300 mb-0.5">
+                      <span>Rotación Y</span>
+                      <span className="font-mono text-sky-300">{rotDeg}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={360}
+                      step={15}
+                      value={rotDeg}
+                      onChange={(e) =>
+                        setGlbOverride(selectedAsset.id, {
+                          ...cfg,
+                          rotation: [0, (Number(e.target.value) * Math.PI) / 180, 0]
+                        })
+                      }
+                      className="w-full scada-slider"
+                    />
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
