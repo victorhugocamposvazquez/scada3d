@@ -1,6 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Flame, Layers, Maximize2, ShieldCheck, ZoomIn, ZoomOut } from 'lucide-react';
+import { getGuideForAsset } from '../data/engineeringKnowledge';
 import { usePlantStore } from '../store/usePlantStore';
-import type { ChamberAsset, CompressorAsset, CondenserAsset, PlantAsset, VesselAsset } from '../types/scada';
+import type {
+  ChamberAsset,
+  CompressorAsset,
+  CondenserAsset,
+  PlantAsset,
+  VesselAsset
+} from '../types/scada';
+import { Scada2DTrendStrip } from './Scada2DTrendStrip';
 
 interface HitBox {
   id: string;
@@ -10,10 +19,93 @@ interface HitBox {
   h: number;
 }
 
+const WORLD_W = 1440;
+const WORLD_H = 800;
+
+type ZonePreset = 'fit' | 'machines' | 'vessels' | 'condensers' | 'chambers';
+
 export function Scada2DCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hitBoxesRef = useRef<HitBox[]>([]);
+  const camRef = useRef({ x: 0, y: 0, scale: 1, tx: 0, ty: 0, tScale: 1, initialized: false });
+  const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
+  const pinchRef = useRef({ active: false, dist: 0, startScale: 1, midX: 0, midY: 0 });
+  const hoverIdRef = useRef<string | null>(null);
+
+  const [zoomPct, setZoomPct] = useState(100);
+
   const selectAsset = usePlantStore((s) => s.selectAsset);
+  const selectedId = usePlantStore((s) => s.selectedId);
+  const assets = usePlantStore((s) => s.assets);
+  const pidLayer = usePlantStore((s) => s.pidLayer);
+  const setPidLayer = usePlantStore((s) => s.setPidLayer);
+  const pidShowTags = usePlantStore((s) => s.pidShowTags);
+  const pidShowFlow = usePlantStore((s) => s.pidShowFlow);
+  const togglePidTags = usePlantStore((s) => s.togglePidTags);
+  const togglePidFlow = usePlantStore((s) => s.togglePidFlow);
+  const setEngineeringGuideKey = usePlantStore((s) => s.setEngineeringGuideKey);
+
+  const selectedAsset = assets.find((a) => a.id === selectedId);
+
+  const fitView = (zone: ZonePreset = 'fit') => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(200, rect.width);
+    const h = Math.max(200, rect.height);
+
+    const zones: Record<ZonePreset, { x: number; y: number; w: number; h: number }> = {
+      fit: { x: 0, y: 0, w: WORLD_W, h: WORLD_H },
+      machines: { x: 40, y: 70, w: 460, h: 680 },
+      vessels: { x: 480, y: 170, w: 380, h: 520 },
+      condensers: { x: 760, y: 30, w: 660, h: 310 },
+      chambers: { x: 780, y: 330, w: 650, h: 460 }
+    };
+
+    const box = zones[zone];
+    const pad = 20;
+    const s = Math.min((w - pad * 2) / box.w, (h - pad * 2) / box.h);
+    const clamped = Math.max(0.45, Math.min(2.6, s));
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+
+    camRef.current.tScale = clamped;
+    camRef.current.tx = w / 2 - cx * clamped;
+    camRef.current.ty = h / 2 - cy * clamped;
+    if (!camRef.current.initialized) {
+      camRef.current.scale = clamped;
+      camRef.current.x = camRef.current.tx;
+      camRef.current.y = camRef.current.ty;
+      camRef.current.initialized = true;
+    }
+    setZoomPct(Math.round(clamped * 100));
+  };
+
+  const zoomBy = (factor: number, clientX?: number, clientY?: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = clientX !== undefined ? clientX - rect.left : rect.width / 2;
+    const py = clientY !== undefined ? clientY - rect.top : rect.height / 2;
+
+    const c = camRef.current;
+    const next = Math.max(0.42, Math.min(2.8, c.tScale * factor));
+    const wx = (px - c.tx) / c.tScale;
+    const wy = (py - c.ty) / c.tScale;
+    c.tScale = next;
+    c.tx = px - wx * next;
+    c.ty = py - wy * next;
+    setZoomPct(Math.round(next * 100));
+  };
+
+  useEffect(() => {
+    fitView('fit');
+    const onResize = () => {
+      if (camRef.current.tScale < 0.95) fitView('fit');
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -30,7 +122,9 @@ export function Scada2DCanvas() {
       width: number,
       flowSpeed: number,
       time: number,
-      showFlow: boolean
+      showFlow: boolean,
+      lodDetail: boolean,
+      callout?: { text: string; color: string }
     ) => {
       ctx.save();
       ctx.lineCap = 'round';
@@ -39,18 +133,35 @@ export function Scada2DCanvas() {
       ctx.moveTo(pts[0][0], pts[0][1]);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
 
-      ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-      ctx.lineWidth = width + 2.4;
+      // Drop shadow for 2.5D pipe depth
+      ctx.strokeStyle = 'rgba(0,0,0,0.62)';
+      ctx.lineWidth = width + 4;
       ctx.stroke();
 
+      // Main metallic sleeve
       ctx.strokeStyle = baseCol;
       ctx.lineWidth = width;
       ctx.stroke();
 
+      // Specular metallic highlight ridge
       ctx.strokeStyle = hiCol;
-      ctx.lineWidth = Math.max(1.4, width * 0.28);
+      ctx.lineWidth = Math.max(1.8, width * 0.28);
       ctx.stroke();
 
+      // Flange collars at corners when zoomed in (LOD)
+      if (lodDetail) {
+        for (let i = 1; i < pts.length - 1; i++) {
+          ctx.beginPath();
+          ctx.arc(pts[i][0], pts[i][1], width * 0.62, 0, Math.PI * 2);
+          ctx.fillStyle = '#334155';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(226,232,240,0.45)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+
+      // Animated directional flow chevrons
       if (showFlow && flowSpeed > 0) {
         let tot = 0;
         const lens: number[] = [];
@@ -59,9 +170,9 @@ export function Scada2DCanvas() {
           lens.push(l);
           tot += l;
         }
-        const n = Math.max(2, Math.floor(tot / 78));
+        const n = Math.max(2, Math.floor(tot / 95));
         for (let k = 0; k < n; k++) {
-          let d = ((time * flowSpeed * 38 + (k / n) * tot) % tot + tot) % tot;
+          let d = ((time * flowSpeed * 48 + (k / n) * tot) % tot + tot) % tot;
           for (let i = 0; i < lens.length; i++) {
             if (d <= lens[i] || i === lens.length - 1) {
               const f = d / (lens[i] || 1);
@@ -72,12 +183,12 @@ export function Scada2DCanvas() {
               ctx.translate(x, y);
               ctx.rotate(ang);
               ctx.beginPath();
-              ctx.moveTo(5, 0);
-              ctx.lineTo(-4, -3.5);
+              ctx.moveTo(6.5, 0);
+              ctx.lineTo(-4.5, -4);
               ctx.lineTo(-2, 0);
-              ctx.lineTo(-4, 3.5);
+              ctx.lineTo(-4.5, 4);
               ctx.closePath();
-              ctx.fillStyle = '#ffffff';
+              ctx.fillStyle = 'rgba(255,255,255,0.92)';
               ctx.fill();
               ctx.restore();
               break;
@@ -86,37 +197,122 @@ export function Scada2DCanvas() {
           }
         }
       }
+
+      // Semantic LOD inline thermal/pressure callout badge
+      if (lodDetail && callout && pts.length >= 2) {
+        const mx = (pts[0][0] + pts[1][0]) * 0.5;
+        const my = (pts[0][1] + pts[1][1]) * 0.5 - 14;
+        ctx.font = '600 10px ui-monospace, monospace';
+        const tw = ctx.measureText(callout.text).width + 12;
+        ctx.fillStyle = 'rgba(8, 13, 22, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(mx - tw / 2, my - 9, tw, 18, 5);
+        ctx.fill();
+        ctx.strokeStyle = callout.color;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.textAlign = 'center';
+        ctx.fillText(callout.text, mx, my + 3.5);
+      }
+
       ctx.restore();
     };
 
-    const drawGauge = (x: number, y: number, val: number, min: number, max: number, unit: string) => {
-      const r = 13;
+    const drawPrecisionGauge = (
+      x: number,
+      y: number,
+      val: number,
+      min: number,
+      max: number,
+      warnAt: number,
+      unit: string,
+      isa101: boolean
+    ) => {
+      const r = 18;
       ctx.save();
+      // Stainless steel bezel
+      const bz = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+      bz.addColorStop(0, '#94a3b8');
+      bz.addColorStop(0.5, '#e2e8f0');
+      bz.addColorStop(1, '#334155');
       ctx.beginPath();
-      ctx.arc(x, y, r + 2, 0, Math.PI * 2);
-      ctx.fillStyle = '#475569';
+      ctx.arc(x, y, r + 3, 0, Math.PI * 2);
+      ctx.fillStyle = bz;
       ctx.fill();
+
+      // Dark precision dial face
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = '#09101a';
       ctx.fill();
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 1;
+
+      // Safe / Warning colored arc band
+      const startAng = Math.PI * 0.78;
+      const sweep = Math.PI * 1.44;
+      const warnFrac = Math.max(0, Math.min(1, (warnAt - min) / (max - min)));
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(x, y, r - 3.5, startAng, startAng + sweep * warnFrac);
+      ctx.strokeStyle = isa101 ? '#475569' : '#22c55e';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, r - 3.5, startAng + sweep * warnFrac, startAng + sweep);
+      ctx.strokeStyle = val >= warnAt ? '#ef4444' : '#f59e0b';
       ctx.stroke();
 
+      // Needle
       const frac = Math.max(0, Math.min(1, (val - min) / (max - min)));
-      const ang = Math.PI * 0.75 + frac * Math.PI * 1.5;
+      const ang = startAng + frac * sweep;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + Math.cos(ang) * (r - 3), y + Math.sin(ang) * (r - 3));
-      ctx.strokeStyle = frac > 0.78 ? '#dc2626' : '#0f172a';
-      ctx.lineWidth = 1.6;
+      ctx.lineTo(x + Math.cos(ang) * (r - 5), y + Math.sin(ang) * (r - 5));
+      ctx.strokeStyle = val >= warnAt ? '#ef4444' : '#38bdf8';
+      ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '700 7px ui-monospace, monospace';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fill();
+
+      ctx.fillStyle = val >= warnAt ? '#fca5a5' : '#e2e8f0';
+      ctx.font = '700 8.5px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`${val.toFixed(1)}${unit}`, x, y + 7);
+      ctx.fillText(`${val.toFixed(1)}${unit}`, x, y + 11.5);
+      ctx.restore();
+    };
+
+    const drawMotorizedValve = (x: number, y: number, pct: number, active: boolean, lod: boolean) => {
+      ctx.save();
+      ctx.fillStyle = active ? '#0ea5e9' : '#475569';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      // Bowtie valve body
+      ctx.beginPath();
+      ctx.moveTo(x - 10, y - 7);
+      ctx.lineTo(x + 10, y + 7);
+      ctx.lineTo(x + 10, y - 7);
+      ctx.lineTo(x - 10, y + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Actuator head
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(x - 1.5, y - 15, 3, 12);
+      ctx.beginPath();
+      ctx.roundRect(x - 7, y - 22, 14, 8, 2);
+      ctx.fillStyle = '#1e293b';
+      ctx.fill();
+      ctx.strokeStyle = active ? '#38bdf8' : '#64748b';
+      ctx.stroke();
+
+      if (lod) {
+        ctx.font = '600 9px ui-monospace, monospace';
+        ctx.fillStyle = '#93c5fd';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${pct}%`, x, y - 26);
+      }
       ctx.restore();
     };
 
@@ -127,91 +323,172 @@ export function Scada2DCanvas() {
       h: number,
       a: CompressorAsset,
       sel: boolean,
-      t: number
+      hov: boolean,
+      t: number,
+      layer: 'realistic' | 'isa101' | 'thermal',
+      lod: boolean
     ) => {
       ctx.save();
-      // Skid shadow & highlight border
-      if (sel || a.status !== 'ok') {
-        ctx.strokeStyle = a.status === 'error' ? '#ef4444' : a.status === 'warn' ? '#f59e0b' : '#38bdf8';
-        ctx.lineWidth = 2;
+      const isAlarm = a.status !== 'ok';
+      const isaCalm = layer === 'isa101' && !isAlarm;
+
+      // Zone Glow & Selection Frame
+      if (sel || hov || isAlarm) {
+        ctx.strokeStyle =
+          a.status === 'error' ? '#ef4444' : a.status === 'warn' ? '#f59e0b' : '#38bdf8';
+        ctx.lineWidth = sel ? 2.6 : 1.8;
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = sel || isAlarm ? 16 : 6;
         ctx.beginPath();
-        ctx.roundRect(x - 5, y - 5, w + 10, h + 10, 8);
+        ctx.roundRect(x - 8, y - 26, w + 16, h + 38, 12);
         ctx.stroke();
+        ctx.shadowBlur = 0;
       }
 
-      // Blue steel skid
-      ctx.fillStyle = '#1e3a5f';
+      // Equipment Dark Card Backdrop
+      ctx.fillStyle = 'rgba(13, 20, 32, 0.72)';
       ctx.beginPath();
-      ctx.roundRect(x, y + h * 0.68, w, h * 0.14, 3);
+      ctx.roundRect(x - 6, y - 24, w + 12, h + 34, 10);
       ctx.fill();
 
-      // Finned Electric Motor (left)
-      const mg = ctx.createLinearGradient(x, y + h * 0.16, x, y + h * 0.68);
-      mg.addColorStop(0, a.id === 'COMP-03' ? '#155e75' : '#1d4ed8');
-      mg.addColorStop(0.35, a.id === 'COMP-03' ? '#22d3ee' : '#3b82f6');
-      mg.addColorStop(1, '#0f172a');
+      // Concrete Plinth + Deep Blue Structural Skid
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + h - 18, w - 4, 14, 3);
+      ctx.fill();
+      ctx.fillStyle = isaCalm ? '#334155' : a.id === 'COMP-03' ? '#155e75' : '#1e3a5f';
+      ctx.beginPath();
+      ctx.roundRect(x + 6, y + h - 24, w - 12, 9, 2);
+      ctx.fill();
+
+      // Finned Cast-Iron Electric Motor (Left)
+      const mX = x + 10;
+      const mY = y + 18;
+      const mW = w * 0.36;
+      const mH = h - 46;
+      const mg = ctx.createLinearGradient(mX, mY, mX, mY + mH);
+      if (layer === 'thermal') {
+        mg.addColorStop(0, '#f97316');
+        mg.addColorStop(0.5, '#ef4444');
+        mg.addColorStop(1, '#7c2d12');
+      } else if (isaCalm) {
+        mg.addColorStop(0, '#475569');
+        mg.addColorStop(0.4, '#64748b');
+        mg.addColorStop(1, '#1e293b');
+      } else {
+        mg.addColorStop(0, a.id === 'COMP-03' ? '#0891b2' : '#1d4ed8');
+        mg.addColorStop(0.32, a.id === 'COMP-03' ? '#38bdf8' : '#3b82f6');
+        mg.addColorStop(1, '#0f172a');
+      }
       ctx.fillStyle = mg;
       ctx.beginPath();
-      ctx.roundRect(x + w * 0.04, y + h * 0.18, w * 0.36, h * 0.5, 6);
+      ctx.roundRect(mX, mY, mW, mH, 7);
       ctx.fill();
 
-      // Cooling ribs
-      ctx.strokeStyle = 'rgba(15,23,42,0.5)';
-      ctx.lineWidth = 1.5;
-      for (let ry = y + h * 0.24; ry < y + h * 0.64; ry += 5) {
+      // Crisp 2.5D Cooling Fins on Motor
+      ctx.strokeStyle = 'rgba(8, 15, 28, 0.52)';
+      ctx.lineWidth = 2;
+      for (let fy = mY + 7; fy < mY + mH - 5; fy += 6.5) {
         ctx.beginPath();
-        ctx.moveTo(x + w * 0.08, ry);
-        ctx.lineTo(x + w * 0.36, ry);
+        ctx.moveTo(mX + 6, fy);
+        ctx.lineTo(mX + mW - 6, fy);
         ctx.stroke();
       }
+      // Yellow Coupling Guard
+      ctx.fillStyle = isaCalm ? '#64748b' : '#eab308';
+      ctx.fillRect(mX + mW + 1, mY + mH * 0.3, 10, mH * 0.4);
 
-      // Screw Compressor Housing (right)
-      const sg = ctx.createLinearGradient(x, y + h * 0.12, x, y + h * 0.66);
+      // Twin-Screw Compressor Block (Center-Right)
+      const sX = mX + mW + 12;
+      const sY = y + 12;
+      const sW = w * 0.39;
+      const sH = h - 42;
+      const sg = ctx.createLinearGradient(sX, sY, sX, sY + sH);
       sg.addColorStop(0, '#cbd5e1');
-      sg.addColorStop(0.45, '#f1f5f9');
-      sg.addColorStop(1, '#475569');
+      sg.addColorStop(0.38, '#f8fafc');
+      sg.addColorStop(0.75, '#64748b');
+      sg.addColorStop(1, '#1e293b');
       ctx.fillStyle = sg;
       ctx.beginPath();
-      ctx.roundRect(x + w * 0.44, y + h * 0.14, w * 0.46, h * 0.52, 8);
+      ctx.roundRect(sX, sY, sW, sH, 9);
       ctx.fill();
 
-      // Horizontal Chrome Oil Separator Drum beneath/above
-      const og = ctx.createLinearGradient(x, y + h * 0.72, x, y + h * 0.94);
-      og.addColorStop(0, '#94a3b8');
-      og.addColorStop(0.4, '#f8fafc');
+      // Brushed Stainless Horizontal Oil Separator Underneath/Front
+      const oY = y + h - 38;
+      const og = ctx.createLinearGradient(sX, oY, sX, oY + 18);
+      og.addColorStop(0, '#64748b');
+      og.addColorStop(0.4, '#f1f5f9');
       og.addColorStop(1, '#334155');
       ctx.fillStyle = og;
       ctx.beginPath();
-      ctx.roundRect(x + w * 0.42, y + h * 0.74, w * 0.48, h * 0.2, 8);
+      ctx.roundRect(sX - 8, oY, sW + 14, 16, 8);
       ctx.fill();
 
-      // Spinning Rotor Indicator
-      const rx = x + w * 0.67;
-      const ry = y + h * 0.4;
+      // Animated Twin-Screw Rotor + VFD Load Arc
+      const rCx = sX + sW * 0.5;
+      const rCy = sY + sH * 0.42;
+      const rRad = 15;
       ctx.beginPath();
-      ctx.arc(rx, ry, 10, 0, Math.PI * 2);
-      ctx.fillStyle = '#0f172a';
+      ctx.arc(rCx, rCy, rRad + 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#09101a';
       ctx.fill();
-      const rot = a.running ? t * (a.vfd / 14) : 0;
-      for (let b = 0; b < 3; b++) {
-        const ang = rot + (b * Math.PI * 2) / 3;
+
+      // Circular VFD Load Ring
+      ctx.beginPath();
+      ctx.arc(rCx, rCy, rRad + 1, -Math.PI / 2, -Math.PI / 2 + (a.vfd / 100) * Math.PI * 2);
+      ctx.strokeStyle = a.status === 'error' ? '#ef4444' : a.running ? '#38bdf8' : '#475569';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      const rot = a.running ? t * (a.vfd / 11) : 0;
+      for (let b = 0; b < 4; b++) {
+        const ang = rot + (b * Math.PI) / 2;
         ctx.beginPath();
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx + Math.cos(ang) * 8, ry + Math.sin(ang) * 8);
-        ctx.strokeStyle = a.running ? '#38bdf8' : '#64748b';
-        ctx.lineWidth = 2.2;
+        ctx.moveTo(rCx, rCy);
+        ctx.lineTo(rCx + Math.cos(ang) * 11, rCy + Math.sin(ang) * 11);
+        ctx.strokeStyle = a.running ? '#e0f2fe' : '#64748b';
+        ctx.lineWidth = 2.4;
         ctx.stroke();
       }
 
-      // Label + Live Telemetry Pill
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '700 11px Inter, sans-serif';
+      // Mini PLC Cabinet Box on Far Right
+      const pX = x + w - 26;
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.roundRect(pX, y + 18, 20, h - 46, 3);
+      ctx.fill();
+      ctx.fillStyle = a.status === 'error' ? '#ef4444' : '#0284c7';
+      ctx.fillRect(pX + 3, y + 23, 14, 12);
+
+      // Top Header Strip (ID + Live VFD & kW)
+      const dotCol =
+        a.status === 'error' ? '#ef4444' : a.status === 'warn' ? '#f59e0b' : a.running ? '#22c55e' : '#64748b';
+      ctx.beginPath();
+      ctx.arc(x + 6, y - 11, 4, 0, Math.PI * 2);
+      ctx.fillStyle = dotCol;
+      ctx.fill();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 12.5px Inter, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(a.id, x, y - 8);
-      ctx.fillStyle = a.running ? '#38bdf8' : '#94a3b8';
-      ctx.font = '600 10px ui-monospace, monospace';
+      ctx.fillText(`${a.id} · ${a.tag}`, x + 15, y - 7);
+
+      ctx.fillStyle = a.status === 'error' ? '#fca5a5' : a.running ? '#38bdf8' : '#94a3b8';
+      ctx.font = '700 11.5px ui-monospace, monospace';
       ctx.textAlign = 'right';
-      ctx.fillText(a.running ? `${Math.round(a.vfd)}% · ${a.powerKw.toFixed(0)}kW` : 'OFF', x + w, y - 8);
+      ctx.fillText(a.running ? `${Math.round(a.vfd)}% · ${a.powerKw.toFixed(0)} kW` : 'PARADO', x + w - 2, y - 7);
+
+      // Extra LOD Micro-Telemetry when zoomed in
+      if (lod) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 9.5px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(
+          `Desc: ${a.dischargeTemp.toFixed(0)}°C  ·  Aceite: ${a.oilTemp.toFixed(0)}°C  ·  Asp: ${a.suctionBar.toFixed(2)}b`,
+          x + 4,
+          y + h + 4
+        );
+      }
       ctx.restore();
     };
 
@@ -222,66 +499,123 @@ export function Scada2DCanvas() {
       h: number,
       a: VesselAsset,
       sel: boolean,
-      t: number
+      hov: boolean,
+      t: number,
+      layer: 'realistic' | 'isa101' | 'thermal',
+      lod: boolean
     ) => {
       ctx.save();
-      if (sel || a.status !== 'ok') {
-        ctx.strokeStyle = a.status === 'warn' ? '#f59e0b' : '#38bdf8';
-        ctx.lineWidth = 2;
+      const isLow = a.id === 'SEP-01';
+      const isAlarm = a.status !== 'ok';
+      const isaCalm = layer === 'isa101' && !isAlarm;
+
+      if (sel || hov || isAlarm) {
+        ctx.strokeStyle = isAlarm ? '#f59e0b' : '#38bdf8';
+        ctx.lineWidth = sel ? 2.6 : 1.8;
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = 14;
         ctx.beginPath();
-        ctx.roundRect(x - 6, y - 6, w + 12, h + 12, 12);
+        ctx.roundRect(x - 10, y - 26, w + 20, h + 52, 22);
         ctx.stroke();
+        ctx.shadowBlur = 0;
       }
 
+      // Stainless ASME Cylinder Body
       const vg = ctx.createLinearGradient(x, y, x + w, y);
-      vg.addColorStop(0, '#475569');
-      vg.addColorStop(0.32, '#e2e8f0');
-      vg.addColorStop(0.65, '#94a3b8');
-      vg.addColorStop(1, '#334155');
+      vg.addColorStop(0, '#334155');
+      vg.addColorStop(0.28, '#cbd5e1');
+      vg.addColorStop(0.48, '#f8fafc');
+      vg.addColorStop(0.75, '#64748b');
+      vg.addColorStop(1, '#1e293b');
       ctx.fillStyle = vg;
       ctx.beginPath();
-      ctx.roundRect(x, y, w, h, w * 0.45);
+      ctx.roundRect(x, y, w, h, w * 0.46);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // Cutaway Sight-Glass Window with Glowing Liquid
-      const wx = x + w * 0.24;
-      const wy = y + h * 0.18;
-      const ww = w * 0.52;
-      const wh = h * 0.64;
-      ctx.fillStyle = '#07101c';
+      // Cutaway Sight-Glass Window
+      const wx = x + w * 0.2;
+      const wy = y + h * 0.16;
+      const ww = w * 0.6;
+      const wh = h * 0.68;
+      ctx.fillStyle = '#060c16';
       ctx.beginPath();
-      ctx.roundRect(wx, wy, ww, wh, 8);
+      ctx.roundRect(wx, wy, ww, wh, 12);
       ctx.fill();
 
-      const lh = Math.max(8, (a.levelPct / 100) * (wh - 4));
-      const ly = wy + wh - 2 - lh;
-      const isLow = a.id === 'SEP-01';
-      const lg = ctx.createLinearGradient(wx, ly, wx + ww, wy + wh);
-      lg.addColorStop(0, isLow ? '#38bdf8' : '#fbbf24');
-      lg.addColorStop(1, isLow ? '#0284c7' : '#d97706');
+      // Glowing Sloshing Liquid Column
+      const lh = Math.max(12, (a.levelPct / 100) * (wh - 6));
+      const ly = wy + wh - 3 - lh;
+      const lg = ctx.createLinearGradient(wx, ly, wx, wy + wh);
+      if (isaCalm) {
+        lg.addColorStop(0, '#64748b');
+        lg.addColorStop(1, '#334155');
+      } else if (isLow) {
+        lg.addColorStop(0, '#67e8f9');
+        lg.addColorStop(0.45, '#0ea5e9');
+        lg.addColorStop(1, '#0369a1');
+      } else {
+        lg.addColorStop(0, '#fde047');
+        lg.addColorStop(0.45, '#f59e0b');
+        lg.addColorStop(1, '#b45309');
+      }
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(wx + 2, wy + 2, ww - 4, wh - 4, 10);
+      ctx.clip();
+
       ctx.fillStyle = lg;
       ctx.beginPath();
-      ctx.moveTo(wx + 2, wy + wh - 2);
-      ctx.lineTo(wx + 2, ly + Math.sin(t * 2.4) * 2);
-      ctx.quadraticCurveTo(wx + ww / 2, ly - Math.sin(t * 2.4) * 3, wx + ww - 2, ly + Math.sin(t * 2.4 + 1) * 2);
-      ctx.lineTo(wx + ww - 2, wy + wh - 2);
+      ctx.moveTo(wx, wy + wh);
+      ctx.lineTo(wx, ly + Math.sin(t * 2.3) * 3);
+      ctx.quadraticCurveTo(wx + ww * 0.5, ly - Math.sin(t * 2.3) * 4, wx + ww, ly + Math.sin(t * 2.3 + 1.2) * 3);
+      ctx.lineTo(wx + ww, wy + wh);
       ctx.closePath();
       ctx.fill();
 
-      // Glass tube highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      ctx.fillRect(wx + ww * 0.44, wy + 6, 4, wh - 12);
+      // Rising boiling/flashing micro-bubbles inside liquid
+      if (!isaCalm) {
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        for (let b = 0; b < 5; b++) {
+          const ph = (t * 0.45 + b * 0.21) % 1;
+          const bx = wx + 8 + ((b * 13) % Math.max(10, ww - 16));
+          const by = wy + wh - 6 - ph * (lh - 10);
+          ctx.beginPath();
+          ctx.arc(bx, by, 1.8 + (b % 2), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
 
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '700 11px Inter, sans-serif';
+      // Graduated Scale Ticks + Vertical Glass Reflection Highlight
+      ctx.strokeStyle = 'rgba(226,232,240,0.35)';
+      ctx.lineWidth = 1;
+      for (let tk = 1; tk < 5; tk++) {
+        const ty = wy + (wh * tk) / 5;
+        ctx.beginPath();
+        ctx.moveTo(wx + ww - 8, ty);
+        ctx.lineTo(wx + ww - 2, ty);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(wx + ww * 0.42, wy + 8, 5, wh - 16);
+
+      // Header & Bottom Live Telemetry
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 12.5px Inter, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(a.id, x + w / 2, y - 8);
-      ctx.fillStyle = isLow ? '#38bdf8' : '#fbbf24';
-      ctx.font = '600 10px ui-monospace, monospace';
-      ctx.fillText(`${Math.round(a.levelPct)}% · ${a.pressureBar.toFixed(1)}b`, x + w / 2, y + h + 14);
+      ctx.fillText(a.id, x + w / 2, y - 9);
+
+      ctx.fillStyle = isaCalm ? '#cbd5e1' : isLow ? '#38bdf8' : '#fbbf24';
+      ctx.font = '700 11.5px ui-monospace, monospace';
+      ctx.fillText(`${Math.round(a.levelPct)}% · ${a.pressureBar.toFixed(2)} bar`, x + w / 2, y + h + 16);
+      if (lod) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 9.5px ui-monospace, monospace';
+        ctx.fillText(`T_sat: ${a.temp.toFixed(1)}°C`, x + w / 2, y + h + 29);
+      }
       ctx.restore();
     };
 
@@ -292,68 +626,103 @@ export function Scada2DCanvas() {
       h: number,
       a: CondenserAsset,
       sel: boolean,
-      t: number
+      hov: boolean,
+      t: number,
+      layer: 'realistic' | 'isa101' | 'thermal',
+      lod: boolean
     ) => {
       ctx.save();
-      if (sel || a.status !== 'ok') {
-        ctx.strokeStyle = a.status === 'warn' ? '#f59e0b' : '#38bdf8';
-        ctx.lineWidth = 2;
+      const isAlarm = a.status !== 'ok';
+      const isaCalm = layer === 'isa101' && !isAlarm;
+
+      if (sel || hov || isAlarm) {
+        ctx.strokeStyle = isAlarm ? '#f59e0b' : '#38bdf8';
+        ctx.lineWidth = sel ? 2.6 : 1.8;
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = 14;
         ctx.beginPath();
-        ctx.roundRect(x - 5, y - 5, w + 10, h + 10, 8);
+        ctx.roundRect(x - 8, y - 24, w + 16, h + 34, 12);
         ctx.stroke();
+        ctx.shadowBlur = 0;
       }
 
-      // Soft Mist Below Condenser
-      if (a.running) {
-        const mg = ctx.createRadialGradient(x + w / 2, y + h + 10, 4, x + w / 2, y + h + 10, w * 0.55);
-        mg.addColorStop(0, 'rgba(186,230,253,0.22)');
-        mg.addColorStop(1, 'rgba(186,230,253,0)');
-        ctx.fillStyle = mg;
-        ctx.fillRect(x - 10, y + h - 8, w + 20, 36);
+      // Soft Layered Evaporative Cooling Mist Plumes
+      if (a.running && !isaCalm) {
+        for (let m = 0; m < 3; m++) {
+          const ph = (t * 0.4 + m * 0.33) % 1;
+          const mg = ctx.createRadialGradient(
+            x + w * (0.28 + m * 0.22),
+            y + h + 10 + ph * 14,
+            6,
+            x + w * (0.28 + m * 0.22),
+            y + h + 14 + ph * 16,
+            58
+          );
+          mg.addColorStop(0, `rgba(186,230,253,${((1 - ph) * 0.22).toFixed(2)})`);
+          mg.addColorStop(1, 'rgba(186,230,253,0)');
+          ctx.fillStyle = mg;
+          ctx.fillRect(x - 16, y + h - 6, w + 32, 54);
+        }
       }
 
+      // Galvanized Stainless Casing
       const cg = ctx.createLinearGradient(x, y, x, y + h);
-      cg.addColorStop(0, '#cbd5e1');
+      cg.addColorStop(0, layer === 'thermal' && a.outletTemp > 34 ? '#f97316' : '#cbd5e1');
       cg.addColorStop(0.5, '#94a3b8');
-      cg.addColorStop(1, '#475569');
+      cg.addColorStop(1, '#334155');
       ctx.fillStyle = cg;
       ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 6);
+      ctx.roundRect(x, y, w, h, 8);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
 
-      // Dual Axial Fan Shrouds
-      [0.28, 0.72].forEach((fx, idx) => {
+      // Dual Shrouded 5-Blade Axial Fans
+      [0.29, 0.71].forEach((fx, idx) => {
         const cx = x + w * fx;
         const cy = y + h * 0.52;
-        const fr = Math.min(w * 0.19, h * 0.36);
+        const fr = Math.min(w * 0.18, h * 0.38);
         ctx.beginPath();
         ctx.arc(cx, cy, fr, 0, Math.PI * 2);
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = '#070d16';
         ctx.fill();
         ctx.strokeStyle = '#e2e8f0';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 2;
         ctx.stroke();
 
-        const rot = a.running ? t * (a.fanVfd / 14) + idx : 0;
+        const rot = a.running ? t * (a.fanVfd / 10) + idx : 0;
         for (let b = 0; b < 5; b++) {
           const ang = rot + (b * Math.PI * 2) / 5;
           ctx.beginPath();
           ctx.moveTo(cx, cy);
-          ctx.lineTo(cx + Math.cos(ang) * (fr - 2), cy + Math.sin(ang) * (fr - 2));
-          ctx.strokeStyle = '#94a3b8';
-          ctx.lineWidth = 2.4;
+          ctx.lineTo(cx + Math.cos(ang) * (fr - 3), cy + Math.sin(ang) * (fr - 3));
+          ctx.strokeStyle = a.running ? '#cbd5e1' : '#64748b';
+          ctx.lineWidth = 3.2;
           ctx.stroke();
         }
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
       });
 
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '700 11px Inter, sans-serif';
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 12.5px Inter, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(a.id, x, y - 8);
-      ctx.fillStyle = a.status === 'warn' ? '#fbbf24' : '#38bdf8';
-      ctx.font = '600 10px ui-monospace, monospace';
+      ctx.fillText(`${a.id} · ${a.tag}`, x + 2, y - 9);
+
+      ctx.fillStyle = a.status === 'warn' ? '#fbbf24' : isaCalm ? '#cbd5e1' : '#38bdf8';
+      ctx.font = '700 11.5px ui-monospace, monospace';
       ctx.textAlign = 'right';
-      ctx.fillText(`${a.outletTemp.toFixed(1)}°C · ${Math.round(a.fanVfd)}%`, x + w, y - 8);
+      ctx.fillText(`${a.outletTemp.toFixed(1)}°C · VFD ${Math.round(a.fanVfd)}%`, x + w - 2, y - 9);
+
+      if (lod) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 9.5px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`Approach: ${a.approachK.toFixed(1)} K · Suciedad: ${a.foulingPct}%`, x + w / 2, y + h + 14);
+      }
       ctx.restore();
     };
 
@@ -363,61 +732,103 @@ export function Scada2DCanvas() {
       w: number,
       h: number,
       a: ChamberAsset,
-      sel: boolean
+      sel: boolean,
+      hov: boolean,
+      t: number,
+      layer: 'realistic' | 'isa101' | 'thermal',
+      lod: boolean
     ) => {
       ctx.save();
-      if (sel || a.status !== 'ok') {
-        ctx.strokeStyle = a.status === 'warn' ? '#f59e0b' : '#38bdf8';
-        ctx.lineWidth = 2.2;
+      const isAlarm = a.status !== 'ok';
+      const isaCalm = layer === 'isa101' && !isAlarm;
+
+      if (sel || hov || isAlarm) {
+        ctx.strokeStyle = isAlarm ? '#f59e0b' : '#38bdf8';
+        ctx.lineWidth = sel ? 2.6 : 1.8;
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = 14;
         ctx.beginPath();
-        ctx.roundRect(x - 5, y - 5, w + 10, h + 10, 8);
+        ctx.roundRect(x - 6, y - 6, w + 12, h + 32, 10);
         ctx.stroke();
+        ctx.shadowBlur = 0;
       }
 
-      // Outer Insulated Cold-Room Frame
-      ctx.fillStyle = '#cbd5e1';
+      // Outer Insulated Sandwich Panel Frame
+      const fg = ctx.createLinearGradient(x, y, x + w, y + h);
+      fg.addColorStop(0, '#cbd5e1');
+      fg.addColorStop(1, '#64748b');
+      ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 6);
+      ctx.roundRect(x, y, w, h, 8);
       ctx.fill();
 
-      // Interior Cutaway
-      ctx.fillStyle = '#111a27';
-      ctx.fillRect(x + 6, y + 6, w - 12, h - 12);
+      // Interior Architectural Cutaway Chamber
+      ctx.fillStyle = layer === 'thermal' ? (a.temp < -30 ? '#0c2a4a' : a.doorOpen ? '#3f220e' : '#0f2238') : '#0c131f';
+      ctx.fillRect(x + 8, y + 8, w - 16, h - 16);
 
-      // Ceiling Evaporator Unit
+      // Ceiling Evaporator Unit + Animated Cold Air Jet Streams
+      const evX = x + w * 0.18;
+      const evW = w * 0.64;
       ctx.fillStyle = a.defrost ? '#ea580c' : '#94a3b8';
       ctx.beginPath();
-      ctx.roundRect(x + w * 0.22, y + 11, w * 0.56, 16, 3);
+      ctx.roundRect(evX, y + 14, evW, 20, 4);
       ctx.fill();
-
-      // Pallet Racks on Left & Right
-      ctx.fillStyle = '#1d4ed8';
-      ctx.fillRect(x + 12, y + 34, 3, h - 44);
-      ctx.fillRect(x + w - 15, y + 34, 3, h - 44);
-      ctx.fillStyle = '#b48a5a';
-      for (let lv = 0; lv < 2; lv++) {
-        ctx.fillRect(x + 16, y + h - 24 - lv * 22, 16, 14);
-        ctx.fillRect(x + w - 32, y + h - 24 - lv * 22, 16, 14);
+      if (!a.defrost && !isaCalm) {
+        for (let f = 0; f < 3; f++) {
+          const fx = evX + evW * (0.2 + f * 0.3);
+          const ph = (t * 0.8 + f * 0.3) % 1;
+          ctx.strokeStyle = `rgba(56, 189, 248, ${((1 - ph) * 0.38).toFixed(2)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(fx, y + 36 + ph * 14);
+          ctx.lineTo(fx, y + 54 + ph * 22);
+          ctx.stroke();
+        }
       }
 
-      // Temperature Center Readout Badge
-      ctx.fillStyle = 'rgba(12, 22, 36, 0.92)';
+      // Steel Pallet Racking & Cartons (Left & Right)
+      ctx.fillStyle = isaCalm ? '#475569' : '#1d4ed8';
+      ctx.fillRect(x + 16, y + 46, 4, h - 60);
+      ctx.fillRect(x + w - 20, y + 46, 4, h - 60);
+      ctx.fillStyle = isaCalm ? '#475569' : '#b48a5a';
+      for (let lv = 0; lv < 2; lv++) {
+        ctx.fillRect(x + 22, y + h - 32 - lv * 28, 22, 18);
+        ctx.fillRect(x + w - 44, y + h - 32 - lv * 28, 22, 18);
+      }
+
+      // Animated Sliding Door Status Strip at Bottom Edge
+      if (a.doorOpen) {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+        ctx.fillRect(x + w * 0.28, y + h - 10, w * 0.44, 10);
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = '700 9.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚠ PUERTA ABIERTA', x + w / 2, y + h - 15);
+      }
+
+      // High-Contrast Digital Temperature Display Pill
+      ctx.fillStyle = 'rgba(7, 13, 24, 0.94)';
       ctx.beginPath();
-      ctx.roundRect(x + w * 0.16, y + h * 0.44, w * 0.68, 28, 6);
+      ctx.roundRect(x + w * 0.16, y + h * 0.43, w * 0.68, 36, 8);
       ctx.fill();
-      ctx.strokeStyle = a.doorOpen ? '#f59e0b' : '#38bdf8';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = a.doorOpen ? '#f59e0b' : a.defrost ? '#fb923c' : isaCalm ? '#475569' : '#38bdf8';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      ctx.fillStyle = a.doorOpen ? '#fbbf24' : '#f8fafc';
-      ctx.font = '700 14px ui-monospace, monospace';
+      ctx.fillStyle = a.doorOpen ? '#fbbf24' : '#ffffff';
+      ctx.font = '700 17px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`${a.temp.toFixed(1)}°C`, x + w / 2, y + h * 0.44 + 19);
+      ctx.fillText(`${a.temp.toFixed(1)}°C`, x + w / 2, y + h * 0.43 + 24);
 
-      // Label
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '700 11px Inter, sans-serif';
-      ctx.fillText(a.id + (a.doorOpen ? ' · PUERTA' : ''), x + w / 2, y + h + 15);
+      // Footer Title & Setpoint
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 12px Inter, sans-serif';
+      ctx.fillText(a.id, x + w / 2, y + h + 16);
+      if (lod) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 9.5px ui-monospace, monospace';
+        ctx.fillText(`SP ${a.setpoint.toFixed(1)}°C · HR ${a.humidity}%`, x + w / 2, y + h + 28);
+      }
       ctx.restore();
     };
 
@@ -432,260 +843,324 @@ export function Scada2DCanvas() {
           canvas.width = Math.floor(w * dpr);
           canvas.height = Math.floor(h * dpr);
         }
+
+        // Smooth camera easing
+        const cam = camRef.current;
+        cam.scale += (cam.tScale - cam.scale) * 0.18;
+        cam.x += (cam.tx - cam.x) * 0.18;
+        cam.y += (cam.ty - cam.y) * 0.18;
+
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         const state = usePlantStore.getState();
         const t = performance.now() / 1000;
+        const layer = state.pidLayer;
+        const isa101 = layer === 'isa101';
+        const lod = cam.scale >= 1.15;
         const assetMap = Object.fromEntries(state.assets.map((a) => [a.id, a])) as Record<string, PlantAsset>;
 
-        // Deep Matte Blueprint Background + Subtle Micro-Grid
-        ctx.fillStyle = '#0d141f';
+        // Precision Deep Slate Blueprint Background
+        ctx.fillStyle = isa101 ? '#11161f' : '#090f19';
         ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+
+        // Transform to Interactive Zoom/Pan World Coordinates
+        ctx.save();
+        ctx.translate(cam.x, cam.y);
+        ctx.scale(cam.scale, cam.scale);
+
+        // Engineering Micro-Grid + Major Blueprint Grid
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.045)';
         ctx.lineWidth = 1;
-        for (let gx = 0; gx < w; gx += 28) {
+        for (let gx = 0; gx <= WORLD_W; gx += 40) {
           ctx.beginPath();
           ctx.moveTo(gx, 0);
-          ctx.lineTo(gx, h);
+          ctx.lineTo(gx, WORLD_H);
           ctx.stroke();
         }
-        for (let gy = 0; gy < h; gy += 28) {
+        for (let gy = 0; gy <= WORLD_H; gy += 40) {
           ctx.beginPath();
           ctx.moveTo(0, gy);
-          ctx.lineTo(w, gy);
+          ctx.lineTo(WORLD_W, gy);
           ctx.stroke();
         }
 
+        // Architectural Zone Dividers (Sala de Máquinas | Recipientes | Condensación | Cámaras & Túnel)
+        const zoneBoxes = [
+          { x: 42, y: 58, w: 396, h: 700, title: 'SALA DE COMPRESORES · NH₃ / CO₂' },
+          { x: 472, y: 180, w: 312, h: 578, title: 'RECIPIENTES ASME & BOMBEO' },
+          { x: 816, y: 58, w: 584, h: 252, title: 'CONDENSACIÓN EVAPORATIVA' },
+          { x: 816, y: 342, w: 584, h: 416, title: 'CÁMARAS FRIGORÍFICAS & TÚNEL -38°C' }
+        ];
+        zoneBoxes.forEach((zb) => {
+          ctx.strokeStyle = 'rgba(148,163,184,0.12)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.roundRect(zb.x, zb.y, zb.w, zb.h, 14);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = 'rgba(148,163,184,0.45)';
+          ctx.font = '700 10.5px Inter, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(zb.title, zb.x + 14, zb.y + 20);
+        });
+
+        // Asset World Coordinates
+        const compBoxes = [
+          { id: 'COMP-01', x: 74, y: 120, w: 320, h: 145 },
+          { id: 'COMP-02', x: 74, y: 340, w: 320, h: 145 },
+          { id: 'COMP-03', x: 74, y: 560, w: 320, h: 145 }
+        ];
+        const sepBox = { x: 506, y: 270, w: 104, h: 310 };
+        const recBox = { x: 646, y: 310, w: 104, h: 295 };
+        const cd1 = { x: 850, y: 118, w: 244, h: 120 };
+        const cd2 = { x: 1126, y: 118, w: 244, h: 120 };
+        const cam1 = { x: 848, y: 392, w: 170, h: 210 };
+        const cam2 = { x: 1038, y: 392, w: 170, h: 210 };
+        const tun1 = { x: 1228, y: 392, w: 152, h: 210 };
+
+        const showF = state.pidShowFlow;
+        const pHotBase = isa101 ? '#64748b' : '#b91c1c';
+        const pHotHi = isa101 ? '#cbd5e1' : '#fca5a5';
+        const pLiqBase = isa101 ? '#64748b' : '#b45309';
+        const pLiqHi = isa101 ? '#cbd5e1' : '#fde68a';
+        const pColdBase = isa101 ? '#475569' : '#0284c7';
+        const pColdHi = isa101 ? '#94a3b8' : '#7dd3fc';
+        const pSucBase = isa101 ? '#334155' : '#1e40af';
+        const pSucHi = isa101 ? '#94a3b8' : '#93c5fd';
+
+        // 1) Hot Gas Discharge Header (COMP-01/02 -> COND-01/02)
+        drawPipe(
+          [
+            [394, 152],
+            [454, 152],
+            [454, 152],
+            [850, 152]
+          ],
+          pHotBase,
+          pHotHi,
+          9,
+          1.4,
+          t,
+          showF,
+          lod,
+          { text: `+76°C · ${state.highPressureBar.toFixed(1)}b`, color: '#f87171' }
+        );
+        drawPipe(
+          [
+            [394, 372],
+            [454, 372],
+            [454, 152]
+          ],
+          pHotBase,
+          pHotHi,
+          8.5,
+          1.2,
+          t,
+          showF,
+          lod
+        );
+        drawPipe(
+          [
+            [1094, 152],
+            [1126, 152]
+          ],
+          pHotBase,
+          pHotHi,
+          8,
+          1.2,
+          t,
+          showF,
+          lod
+        );
+
+        // 2) High-Pressure Liquid Line (COND-01/02 -> REC-01 -> SEP-01)
+        drawPipe(
+          [
+            [972, 238],
+            [972, 278],
+            [698, 278],
+            [698, 310]
+          ],
+          pLiqBase,
+          pLiqHi,
+          8,
+          1.0,
+          t,
+          showF,
+          lod,
+          { text: `+29°C · Líq. AP`, color: '#fbbf24' }
+        );
+        drawPipe(
+          [
+            [1248, 238],
+            [1248, 278],
+            [972, 278]
+          ],
+          pLiqBase,
+          pLiqHi,
+          7.5,
+          0.9,
+          t,
+          showF,
+          lod
+        );
+        drawPipe(
+          [
+            [646, 560],
+            [558, 560],
+            [558, 580]
+          ],
+          pLiqBase,
+          pLiqHi,
+          7.5,
+          0.95,
+          t,
+          showF,
+          lod
+        );
+
+        // 3) Cold Pumped NH3 Liquid Line (SEP-01 -> CAM-01/02)
+        drawPipe(
+          [
+            [610, 520],
+            [802, 520],
+            [802, 366],
+            [933, 366],
+            [933, 392]
+          ],
+          pColdBase,
+          pColdHi,
+          9,
+          1.25,
+          t,
+          showF,
+          lod,
+          { text: `-29°C · Bombeado`, color: '#38bdf8' }
+        );
+        drawPipe(
+          [
+            [933, 366],
+            [1123, 366],
+            [1123, 392]
+          ],
+          pColdBase,
+          pColdHi,
+          8.5,
+          1.15,
+          t,
+          showF,
+          lod
+        );
+
+        // 4) CO2 Cascade Deep-Freeze Line (COMP-03 -> TUN-01)
+        drawPipe(
+          [
+            [394, 650],
+            [1304, 650],
+            [1304, 602]
+          ],
+          isa101 ? '#475569' : '#0891b2',
+          isa101 ? '#94a3b8' : '#67e8f9',
+          8,
+          1.35,
+          t,
+          showF,
+          lod,
+          { text: `-38°C · CO₂ Cascada`, color: '#22d3ee' }
+        );
+
+        // 5) Wet Suction Return Header (Chambers -> SEP-01 -> Compressors)
+        drawPipe(
+          [
+            [1208, 492],
+            [1218, 492],
+            [1218, 720],
+            [558, 720],
+            [558, 580]
+          ],
+          pSucBase,
+          pSucHi,
+          9.5,
+          1.1,
+          t,
+          showF,
+          lod
+        );
+        drawPipe(
+          [
+            [558, 270],
+            [558, 224],
+            [432, 224],
+            [432, 412],
+            [394, 412]
+          ],
+          pSucBase,
+          pSucHi,
+          9,
+          1.15,
+          t,
+          showF,
+          lod,
+          { text: `${state.lowPressureBar.toFixed(2)}b · Asp.`, color: '#60a5fa' }
+        );
+        drawPipe(
+          [
+            [432, 224],
+            [394, 224]
+          ],
+          pSucBase,
+          pSucHi,
+          8.5,
+          1.1,
+          t,
+          showF,
+          lod
+        );
+
+        // Motorized Valves on Key Lines
+        drawMotorizedValve(604, 560, 68, true, lod);
+        drawMotorizedValve(802, 444, 100, true, lod);
+        drawMotorizedValve(782, 152, 84, true, lod);
+
+        // Draw All 10 Industrial Assets in High-Craft 2.5D
         const hits: HitBox[] = [];
-        const isPortrait = w < 640;
 
-        if (!isPortrait) {
-          // LANDSCAPE DESKTOP SYNOPTIC (Matches concept render #2!)
-          const cW = Math.min(176, w * 0.19);
-          const cH = Math.min(82, h * 0.16);
-          const cX = w * 0.055;
-          const compIds = ['COMP-01', 'COMP-02', 'COMP-03'];
-          const compYs = [h * 0.14, h * 0.42, h * 0.69];
+        compBoxes.forEach((b) => {
+          const a = assetMap[b.id] as CompressorAsset;
+          drawCompressor25D(b.x, b.y, b.w, b.h, a, state.selectedId === b.id, hoverIdRef.current === b.id, t, layer, lod);
+          hits.push({ id: b.id, x: b.x - 6, y: b.y - 24, w: b.w + 12, h: b.h + 34 });
+        });
 
-          const sepBox = { x: w * 0.38, y: h * 0.34, w: Math.min(72, w * 0.072), h: Math.min(185, h * 0.36) };
-          const recBox = { x: w * 0.51, y: h * 0.42, w: Math.min(72, w * 0.072), h: Math.min(175, h * 0.34) };
-          const cdW = Math.min(164, w * 0.175);
-          const cdH = Math.min(78, h * 0.15);
-          const cd1 = { x: w * 0.61, y: h * 0.11, w: cdW, h: cdH };
-          const cd2 = { x: w * 0.805, y: h * 0.11, w: cdW, h: cdH };
+        drawVessel25D(sepBox.x, sepBox.y, sepBox.w, sepBox.h, assetMap['SEP-01'] as VesselAsset, state.selectedId === 'SEP-01', hoverIdRef.current === 'SEP-01', t, layer, lod);
+        hits.push({ id: 'SEP-01', ...sepBox });
 
-          const chW = Math.min(156, w * 0.165);
-          const chH = Math.min(150, h * 0.28);
-          const ch1 = { x: w * 0.625, y: h * 0.54, w: chW, h: chH };
-          const ch2 = { x: w * 0.81, y: h * 0.54, w: chW, h: chH };
+        drawVessel25D(recBox.x, recBox.y, recBox.w, recBox.h, assetMap['REC-01'] as VesselAsset, state.selectedId === 'REC-01', hoverIdRef.current === 'REC-01', t, layer, lod);
+        hits.push({ id: 'REC-01', ...recBox });
 
-          // Pipes (drawn behind machinery)
-          const showF = state.pidShowFlow;
-          // Hot gas discharge (red)
-          drawPipe(
-            [
-              [cX + cW * 0.82, compYs[0] + cH * 0.25],
-              [w * 0.32, compYs[0] + cH * 0.25],
-              [w * 0.32, cd1.y + cdH * 0.35],
-              [cd1.x, cd1.y + cdH * 0.35]
-            ],
-            '#b91c1c',
-            '#fca5a5',
-            7,
-            1.4,
-            t,
-            showF
-          );
-          drawPipe(
-            [
-              [cX + cW * 0.82, compYs[1] + cH * 0.25],
-              [w * 0.32, compYs[1] + cH * 0.25],
-              [w * 0.32, compYs[0] + cH * 0.25]
-            ],
-            '#b91c1c',
-            '#fca5a5',
-            7,
-            1.2,
-            t,
-            showF
-          );
-          drawPipe(
-            [
-              [cd1.x + cdW, cd1.y + cdH * 0.35],
-              [cd2.x, cd2.y + cdH * 0.35]
-            ],
-            '#b91c1c',
-            '#fca5a5',
-            6,
-            1.2,
-            t,
-            showF
-          );
+        drawCondenser25D(cd1.x, cd1.y, cd1.w, cd1.h, assetMap['COND-01'] as CondenserAsset, state.selectedId === 'COND-01', hoverIdRef.current === 'COND-01', t, layer, lod);
+        hits.push({ id: 'COND-01', ...cd1 });
 
-          // High-pressure liquid (amber) COND -> REC -> SEP
-          drawPipe(
-            [
-              [cd1.x + cdW * 0.5, cd1.y + cdH],
-              [cd1.x + cdW * 0.5, recBox.y - 26],
-              [recBox.x + recBox.w / 2, recBox.y - 26],
-              [recBox.x + recBox.w / 2, recBox.y]
-            ],
-            '#b45309',
-            '#fde68a',
-            6.5,
-            1.0,
-            t,
-            showF
-          );
-          drawPipe(
-            [
-              [recBox.x, recBox.y + recBox.h * 0.78],
-              [sepBox.x + sepBox.w / 2, recBox.y + recBox.h * 0.78],
-              [sepBox.x + sepBox.w / 2, sepBox.y + sepBox.h]
-            ],
-            '#b45309',
-            '#fde68a',
-            6,
-            0.9,
-            t,
-            showF
-          );
+        drawCondenser25D(cd2.x, cd2.y, cd2.w, cd2.h, assetMap['COND-02'] as CondenserAsset, state.selectedId === 'COND-02', hoverIdRef.current === 'COND-02', t, layer, lod);
+        hits.push({ id: 'COND-02', ...cd2 });
 
-          // Cold pumped liquid (cyan) SEP -> CHAMBERS
-          drawPipe(
-            [
-              [sepBox.x + sepBox.w, sepBox.y + sepBox.h * 0.72],
-              [w * 0.6, sepBox.y + sepBox.h * 0.72],
-              [w * 0.6, ch1.y - 24],
-              [ch1.x + chW / 2, ch1.y - 24],
-              [ch1.x + chW / 2, ch1.y]
-            ],
-            '#0284c7',
-            '#7dd3fc',
-            7,
-            1.2,
-            t,
-            showF
-          );
-          drawPipe(
-            [
-              [ch1.x + chW / 2, ch1.y - 24],
-              [ch2.x + chW / 2, ch1.y - 24],
-              [ch2.x + chW / 2, ch2.y]
-            ],
-            '#0284c7',
-            '#7dd3fc',
-            6.5,
-            1.1,
-            t,
-            showF
-          );
+        drawChamber25D(cam1.x, cam1.y, cam1.w, cam1.h, assetMap['CAM-01'] as ChamberAsset, state.selectedId === 'CAM-01', hoverIdRef.current === 'CAM-01', t, layer, lod);
+        hits.push({ id: 'CAM-01', ...cam1 });
 
-          // Suction return (steel blue) CHAMBERS -> SEP -> COMPRESSORS
-          drawPipe(
-            [
-              [ch2.x + chW, ch2.y + 36],
-              [w * 0.985, ch2.y + 36],
-              [w * 0.985, cd1.y + cdH + 28],
-              [sepBox.x + sepBox.w / 2, cd1.y + cdH + 28],
-              [sepBox.x + sepBox.w / 2, sepBox.y]
-            ],
-            '#334155',
-            '#93c5fd',
-            7.5,
-            1.1,
-            t,
-            showF
-          );
-          drawPipe(
-            [
-              [sepBox.x, sepBox.y + 28],
-              [w * 0.28, sepBox.y + 28],
-              [w * 0.28, compYs[2] + cH * 0.45],
-              [cX + cW * 0.82, compYs[2] + cH * 0.45]
-            ],
-            '#334155',
-            '#93c5fd',
-            7,
-            1.0,
-            t,
-            showF
-          );
+        drawChamber25D(cam2.x, cam2.y, cam2.w, cam2.h, assetMap['CAM-02'] as ChamberAsset, state.selectedId === 'CAM-02', hoverIdRef.current === 'CAM-02', t, layer, lod);
+        hits.push({ id: 'CAM-02', ...cam2 });
 
-          // Draw Machinery
-          compIds.forEach((id, i) => {
-            const a = assetMap[id] as CompressorAsset;
-            drawCompressor25D(cX, compYs[i], cW, cH, a, state.selectedId === id, t);
-            hits.push({ id, x: cX, y: compYs[i], w: cW, h: cH });
-          });
+        drawChamber25D(tun1.x, tun1.y, tun1.w, tun1.h, assetMap['TUN-01'] as ChamberAsset, state.selectedId === 'TUN-01', hoverIdRef.current === 'TUN-01', t, layer, lod);
+        hits.push({ id: 'TUN-01', ...tun1 });
 
-          drawVessel25D(sepBox.x, sepBox.y, sepBox.w, sepBox.h, assetMap['SEP-01'] as VesselAsset, state.selectedId === 'SEP-01', t);
-          hits.push({ id: 'SEP-01', ...sepBox });
-
-          drawVessel25D(recBox.x, recBox.y, recBox.w, recBox.h, assetMap['REC-01'] as VesselAsset, state.selectedId === 'REC-01', t);
-          hits.push({ id: 'REC-01', ...recBox });
-
-          drawCondenser25D(cd1.x, cd1.y, cd1.w, cd1.h, assetMap['COND-01'] as CondenserAsset, state.selectedId === 'COND-01', t);
-          hits.push({ id: 'COND-01', ...cd1 });
-
-          drawCondenser25D(cd2.x, cd2.y, cd2.w, cd2.h, assetMap['COND-02'] as CondenserAsset, state.selectedId === 'COND-02', t);
-          hits.push({ id: 'COND-02', ...cd2 });
-
-          drawChamber25D(ch1.x, ch1.y, ch1.w, ch1.h, assetMap['CAM-01'] as ChamberAsset, state.selectedId === 'CAM-01');
-          hits.push({ id: 'CAM-01', ...ch1 });
-
-          drawChamber25D(ch2.x, ch2.y, ch2.w, ch2.h, assetMap['CAM-02'] as ChamberAsset, state.selectedId === 'CAM-02');
-          hits.push({ id: 'CAM-02', ...ch2 });
-
-          // Analog Pressure Gauges
-          if (state.pidShowTags) {
-            drawGauge(w * 0.32, compYs[0] + cH * 0.25, state.highPressureBar, 0, 20, 'b');
-            drawGauge(w * 0.57, cd1.y + cdH * 0.35, state.highPressureBar, 0, 20, 'b');
-            drawGauge(w * 0.35, sepBox.y + 12, state.lowPressureBar, 0, 6, 'b');
-          }
-        } else {
-          // MOBILE PORTRAIT SYNOPTIC (Vertical 4-zone industrial flow!)
-          const pad = 16;
-          const half = (w - pad * 3) / 2;
-          const row1Y = 34;
-          const row2Y = h * 0.25;
-          const row3Y = h * 0.51;
-          const row4Y = h * 0.74;
-
-          drawPipe(
-            [
-              [w * 0.5, row1Y + 62],
-              [w * 0.5, row4Y]
-            ],
-            '#334155',
-            '#7dd3fc',
-            6,
-            1.1,
-            t,
-            state.pidShowFlow
-          );
-
-          drawCondenser25D(pad, row1Y, half, 62, assetMap['COND-01'] as CondenserAsset, state.selectedId === 'COND-01', t);
-          hits.push({ id: 'COND-01', x: pad, y: row1Y, w: half, h: 62 });
-          drawCondenser25D(pad * 2 + half, row1Y, half, 62, assetMap['COND-02'] as CondenserAsset, state.selectedId === 'COND-02', t);
-          hits.push({ id: 'COND-02', x: pad * 2 + half, y: row1Y, w: half, h: 62 });
-
-          drawCompressor25D(pad, row2Y, half, 68, assetMap['COMP-01'] as CompressorAsset, state.selectedId === 'COMP-01', t);
-          hits.push({ id: 'COMP-01', x: pad, y: row2Y, w: half, h: 68 });
-          drawCompressor25D(pad * 2 + half, row2Y, half, 68, assetMap['COMP-02'] as CompressorAsset, state.selectedId === 'COMP-02', t);
-          hits.push({ id: 'COMP-02', x: pad * 2 + half, y: row2Y, w: half, h: 68 });
-
-          drawVessel25D(w * 0.22, row3Y, 58, 108, assetMap['SEP-01'] as VesselAsset, state.selectedId === 'SEP-01', t);
-          hits.push({ id: 'SEP-01', x: w * 0.22, y: row3Y, w: 58, h: 108 });
-          drawVessel25D(w * 0.62, row3Y, 58, 108, assetMap['REC-01'] as VesselAsset, state.selectedId === 'REC-01', t);
-          hits.push({ id: 'REC-01', x: w * 0.62, y: row3Y, w: 58, h: 108 });
-
-          drawChamber25D(pad, row4Y, half, 104, assetMap['CAM-01'] as ChamberAsset, state.selectedId === 'CAM-01');
-          hits.push({ id: 'CAM-01', x: pad, y: row4Y, w: half, h: 104 });
-          drawChamber25D(pad * 2 + half, row4Y, half, 104, assetMap['CAM-02'] as ChamberAsset, state.selectedId === 'CAM-02');
-          hits.push({ id: 'CAM-02', x: pad * 2 + half, y: row4Y, w: half, h: 104 });
+        // Precision Analog Dial Gauges
+        if (state.pidShowTags) {
+          drawPrecisionGauge(454, 108, state.highPressureBar, 0, 20, 14.5, 'b', isa101);
+          drawPrecisionGauge(812, 114, state.highPressureBar, 0, 20, 14.5, 'b', isa101);
+          drawPrecisionGauge(490, 224, state.lowPressureBar, 0, 6, 4.2, 'b', isa101);
         }
 
+        ctx.restore();
         hitBoxesRef.current = hits;
       }
 
@@ -696,19 +1171,252 @@ export function Scada2DCanvas() {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
+  const screenToWorld = (clientX: number, clientY: number) => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const cam = camRef.current;
+    return { x: (sx - cam.x) / cam.scale, y: (sy - cam.y) / cam.scale };
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    zoomBy(e.deltaY < 0 ? 1.14 : 0.88, e.clientX, e.clientY);
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const hit = hitBoxesRef.current.find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
-    if (hit) selectAsset(hit.id, false, true);
+    if (e.pointerType === 'touch') return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: camRef.current.tx,
+      origY: camRef.current.ty
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') return;
+    if (dragRef.current.active) {
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
+      camRef.current.tx = dragRef.current.origX + dx;
+      camRef.current.ty = dragRef.current.origY + dy;
+      return;
+    }
+    const wp = screenToWorld(e.clientX, e.clientY);
+    const hit = hitBoxesRef.current.find((b) => wp.x >= b.x && wp.x <= b.x + b.w && wp.y >= b.y && wp.y <= b.y + b.h);
+    hoverIdRef.current = hit?.id ?? null;
+    if (canvasRef.current) canvasRef.current.style.cursor = hit ? 'pointer' : 'grab';
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') return;
+    const wasMoved = dragRef.current.moved;
+    dragRef.current.active = false;
+    if (!wasMoved) {
+      const wp = screenToWorld(e.clientX, e.clientY);
+      const hit = hitBoxesRef.current.find((b) => wp.x >= b.x && wp.x <= b.x + b.w && wp.y >= b.y && wp.y <= b.y + b.h);
+      if (hit) selectAsset(hit.id, false, true);
+    }
+  };
+
+  // Mobile 1-finger Pan + 2-finger Pinch-to-Zoom
+  const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length === 2) {
+      const [a, b] = [e.touches[0], e.touches[1]];
+      pinchRef.current = {
+        active: true,
+        dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY),
+        startScale: camRef.current.tScale,
+        midX: (a.clientX + b.clientX) / 2,
+        midY: (a.clientY + b.clientY) / 2
+      };
+      dragRef.current.active = false;
+    } else if (e.touches.length === 1) {
+      const t0 = e.touches[0];
+      dragRef.current = {
+        active: true,
+        moved: false,
+        startX: t0.clientX,
+        startY: t0.clientY,
+        origX: camRef.current.tx,
+        origY: camRef.current.ty
+      };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length === 2 && pinchRef.current.active) {
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+      const ratio = dist / Math.max(10, pinchRef.current.dist);
+      const next = Math.max(0.42, Math.min(2.8, pinchRef.current.startScale * ratio));
+      const rect = canvasRef.current!.getBoundingClientRect();
+      const px = pinchRef.current.midX - rect.left;
+      const py = pinchRef.current.midY - rect.top;
+      const wx = (px - camRef.current.tx) / camRef.current.tScale;
+      const wy = (py - camRef.current.ty) / camRef.current.tScale;
+      camRef.current.tScale = next;
+      camRef.current.tx = px - wx * next;
+      camRef.current.ty = py - wy * next;
+      setZoomPct(Math.round(next * 100));
+    } else if (e.touches.length === 1 && dragRef.current.active) {
+      const t0 = e.touches[0];
+      const dx = t0.clientX - dragRef.current.startX;
+      const dy = t0.clientY - dragRef.current.startY;
+      if (Math.hypot(dx, dy) > 6) dragRef.current.moved = true;
+      camRef.current.tx = dragRef.current.origX + dx;
+      camRef.current.ty = dragRef.current.origY + dy;
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (pinchRef.current.active && e.touches.length < 2) {
+      pinchRef.current.active = false;
+      return;
+    }
+    if (dragRef.current.active && !dragRef.current.moved && e.changedTouches.length === 1) {
+      const t0 = e.changedTouches[0];
+      const wp = screenToWorld(t0.clientX, t0.clientY);
+      const hit = hitBoxesRef.current.find((b) => wp.x >= b.x && wp.x <= b.x + b.w && wp.y >= b.y && wp.y <= b.y + b.h);
+      if (hit) selectAsset(hit.id, false, true);
+    }
+    dragRef.current.active = false;
   };
 
   return (
-    <canvas
-      ref={canvasRef}
-      onPointerDown={handlePointerDown}
-      className="w-full h-full block cursor-pointer"
-    />
+    <div className="relative w-full h-full flex flex-col overflow-hidden bg-[#090f19]">
+      {/* Interactive Zoom/Pan 2.5D Canvas Viewport */}
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <canvas
+          ref={canvasRef}
+          onWheel={handleWheel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="w-full h-full block touch-none"
+        />
+
+        {/* Top-Left Tactical 2D Layers & Quick Controls */}
+        <div className="absolute top-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
+          <div className="flex items-center gap-1 p-1 rounded-xl glass-chip pointer-events-auto overflow-x-auto no-scrollbar max-w-full">
+            {(
+              [
+                ['realistic', '2.5D Real', Layers],
+                ['isa101', 'ISA-101', ShieldCheck],
+                ['thermal', 'Térmico', Flame]
+              ] as const
+            ).map(([id, lbl, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setPidLayer(id)}
+                className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors ${
+                  pidLayer === id
+                    ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
+                    : 'text-slate-400 hover:text-slate-100 border border-transparent'
+                }`}
+              >
+                <Icon className="w-3 h-3" />
+                <span>{lbl}</span>
+              </button>
+            ))}
+            <div className="w-px h-4 bg-slate-700 mx-0.5" />
+            <button
+              type="button"
+              onClick={togglePidTags}
+              className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap ${
+                pidShowTags ? 'text-sky-300' : 'text-slate-400'
+              }`}
+            >
+              Manóm.
+            </button>
+            <button
+              type="button"
+              onClick={togglePidFlow}
+              className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap ${
+                pidShowFlow ? 'text-sky-300' : 'text-slate-400'
+              }`}
+            >
+              Flujo
+            </button>
+          </div>
+
+          {/* Instant ⓘ Engineering Guide Button for Selected Asset */}
+          {selectedAsset && (
+            <button
+              type="button"
+              onClick={() =>
+                setEngineeringGuideKey(getGuideForAsset(selectedAsset.id, selectedAsset.type).key)
+              }
+              className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass-chip border-sky-400/40 text-sky-200 hover:bg-sky-500/20 text-[11px] font-semibold shadow-lg"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+              <span>ⓘ Ingeniería · {selectedAsset.id}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Bottom-Center Zone Jump & Zoom Controls */}
+        <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 p-1 rounded-xl glass-chip max-w-[96%] overflow-x-auto no-scrollbar">
+          {(
+            [
+              ['fit', 'Todo'],
+              ['machines', 'Compres.'],
+              ['vessels', 'ASME'],
+              ['condensers', 'Condens.'],
+              ['chambers', 'Cámaras']
+            ] as const
+          ).map(([z, lbl]) => (
+            <button
+              key={z}
+              type="button"
+              onClick={() => fitView(z)}
+              className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap"
+            >
+              {lbl}
+            </button>
+          ))}
+          <div className="w-px h-4 bg-slate-700 mx-0.5" />
+          <button
+            type="button"
+            onClick={() => zoomBy(0.84)}
+            className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+            title="Alejar"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <span className="font-mono text-[10px] text-slate-400 min-w-[36px] text-center">
+            {zoomPct}%
+          </span>
+          <button
+            type="button"
+            onClick={() => zoomBy(1.2)}
+            className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+            title="Acercar (activa detalle LOD)"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => fitView('fit')}
+            className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+            title="Encuadrar planta"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Integrated Live Multi-Curve Trend Strip at Bottom */}
+      <Scada2DTrendStrip />
+    </div>
   );
 }

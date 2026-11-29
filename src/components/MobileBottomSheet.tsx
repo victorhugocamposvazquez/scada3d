@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronUp, Crosshair, Power, X } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, Crosshair, Power, X } from 'lucide-react';
+import { getGuideForAsset } from '../data/engineeringKnowledge';
 import { usePlantStore } from '../store/usePlantStore';
 import type { ChamberAsset, CompressorAsset, CondenserAsset, VesselAsset } from '../types/scada';
 import { SparklineChart } from './SparklineChart';
@@ -100,6 +101,19 @@ export function MobileBottomSheet() {
             <p className="text-[11px] text-slate-400 truncate">{asset.name}</p>
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                usePlantStore
+                  .getState()
+                  .setEngineeringGuideKey(getGuideForAsset(asset.id, asset.type).key);
+              }}
+              className="p-1.5 rounded-lg bg-slate-800/80 text-sky-300 border border-slate-700/60"
+              title="Guía técnica de ingeniería"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+            </button>
             <button
               type="button"
               onClick={(e) => {

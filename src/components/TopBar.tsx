@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  BookOpen,
   Box,
   ChevronDown,
   Columns2,
@@ -148,6 +149,17 @@ export function TopBar() {
             </>
           )}
         </div>
+
+        {/* Engineering Knowledge Catalog (including Studio preview blocks) */}
+        <button
+          type="button"
+          onClick={() => usePlantStore.getState().setEngineeringGuideKey('studio_gas_cooler')}
+          title="Guía de Ingeniería y Catálogo Studio (ⓘ)"
+          className="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg glass-chip text-xs text-sky-300 hover:text-sky-100 hover:border-sky-400/50"
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Guía ⓘ</span>
+        </button>
 
         {/* Command Palette Trigger */}
         <button
