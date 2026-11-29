@@ -66,21 +66,32 @@ function RealColdRoomStorage() {
     <group>
       {[-1.42, 1.42].map((rx) => (
         <group key={rx} position={[rx, 0.08, -0.5]}>
-          {/* Real Poly Haven CC0 Industrial Metal Rack */}
+          {/* Neutral Industrial Metal Rack (Poly Haven CC0) */}
           <NormalizedProp
             url="/models/metal_rack.glb"
             position={[0, 0, 0]}
             rotation={[0, Math.PI / 2, 0]}
             targetHeight={2.35}
           />
-          {/* Real Poly Haven CC0 Plastic Crates stacked on shelf levels */}
-          {[-0.45, 0.45].map((cz) => (
-            <group key={cz}>
-              <NormalizedProp url="/models/plastic_crate.glb" position={[0, 0.14, cz]} targetHeight={0.38} />
-              <NormalizedProp url="/models/plastic_crate.glb" position={[0, 0.88, cz]} targetHeight={0.38} />
-              <NormalizedProp url="/models/plastic_crate.glb" position={[0, 1.62, cz]} targetHeight={0.38} />
-            </group>
-          ))}
+          {/* Clean Unbranded Neutral Logistics Cartons (0 KB, zero brand logos) */}
+          {[0.14, 0.88, 1.62].map((sy, lv) =>
+            [-0.44, 0.44].map((cz, ci) => (
+              <group key={`${lv}-${ci}`} position={[0, sy, cz]}>
+                <mesh position={[0, 0.03, 0]} castShadow>
+                  <boxGeometry args={[0.72, 0.05, 0.72]} />
+                  <meshStandardMaterial color="#7c5634" roughness={0.9} metalness={0.02} />
+                </mesh>
+                <mesh position={[0, 0.22, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[0.66, 0.34, 0.66]} />
+                  <meshStandardMaterial
+                    color={(lv + ci) % 2 === 0 ? '#cbd5e1' : '#b8c4d2'}
+                    roughness={0.62}
+                    metalness={0.08}
+                  />
+                </mesh>
+              </group>
+            ))
+          )}
         </group>
       ))}
     </group>
