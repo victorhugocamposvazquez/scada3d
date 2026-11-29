@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
@@ -14,7 +14,7 @@ import { EvapCondenser } from './machinery/EvapCondenser';
 import { PipingNetwork } from './machinery/PipingNetwork';
 import { ScrewCompressor } from './machinery/ScrewCompressor';
 
-function CameraRig() {
+function CameraRig({ navMode }: { navMode: 'orbit' | 'pan' }) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera } = useThree();
   const cameraTarget = usePlantStore((s) => s.cameraTarget);
@@ -23,6 +23,26 @@ function CameraRig() {
   const isTransitioning = useRef(false);
   const destPos = useRef(new THREE.Vector3(...cameraTarget.position));
   const destTgt = useRef(new THREE.Vector3(...cameraTarget.target));
+  const keysPressed = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS'].includes(e.code)) {
+        keysPressed.current.add(e.code);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysPressed.current.delete(e.code);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
 
   useEffect(() => {
     destPos.current.set(...cameraTarget.position);
@@ -47,6 +67,28 @@ function CameraRig() {
       return;
     }
 
+    if (keysPressed.current.size > 0) {
+      isTransitioning.current = false;
+      const speed = 11 * delta;
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+      const move = new THREE.Vector3();
+      if (keysPressed.current.has('ArrowLeft') || keysPressed.current.has('KeyA')) move.addScaledVector(right, -speed);
+      if (keysPressed.current.has('ArrowRight') || keysPressed.current.has('KeyD')) move.addScaledVector(right, speed);
+      if (keysPressed.current.has('ArrowUp') || keysPressed.current.has('KeyW')) move.addScaledVector(forward, speed);
+      if (keysPressed.current.has('ArrowDown') || keysPressed.current.has('KeyS')) move.addScaledVector(forward, -speed);
+
+      if (move.lengthSq() > 0) {
+        camera.position.add(move);
+        controls.target.add(move);
+        controls.update();
+      }
+    }
+
     if (isTransitioning.current) {
       const k = Math.min(1, delta * 5.2);
       camera.position.lerp(destPos.current, k);
@@ -67,12 +109,22 @@ function CameraRig() {
       makeDefault
       enableDamping
       dampingFactor={0.08}
+      screenSpacePanning
       zoomSpeed={0.42}
       rotateSpeed={0.7}
-      panSpeed={0.75}
+      panSpeed={1.0}
       minDistance={3.6}
       maxDistance={36}
       maxPolarAngle={Math.PI / 2 - 0.03}
+      mouseButtons={{
+        LEFT: navMode === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: navMode === 'pan' ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN
+      }}
+      touches={{
+        ONE: navMode === 'pan' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_ROTATE
+      }}
       onStart={() => {
         isTransitioning.current = false;
       }}
@@ -155,7 +207,7 @@ function ArchitecturalLighting({ nh3Ppm, cinemaNight }: { nh3Ppm: number; cinema
   );
 }
 
-function PlantWorld() {
+function PlantWorld({ navMode }: { navMode: 'orbit' | 'pan' }) {
   const assets = usePlantStore((s) => s.assets);
   const selectedId = usePlantStore((s) => s.selectedId);
   const hoveredId = usePlantStore((s) => s.hoveredId);
@@ -275,7 +327,7 @@ function PlantWorld() {
         />
       )}
 
-      <CameraRig />
+      <CameraRig navMode={navMode} />
 
       <EffectComposer multisampling={0}>
         <Bloom
@@ -292,6 +344,7 @@ function PlantWorld() {
 
 export function PlantScene3D() {
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const [navMode, setNavMode] = useState<'orbit' | 'pan'>('orbit');
 
   return (
     <div className="relative w-full h-full">
@@ -306,8 +359,39 @@ export function PlantScene3D() {
           toneMappingExposure: 1.04
         }}
       >
-        <PlantWorld />
+        <PlantWorld navMode={navMode} />
       </Canvas>
+
+      {/* Trackpad-friendly Orbit / Pan toggle + keyboard hint */}
+      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-950/80 px-1.5 py-1 text-[11px] text-slate-300 backdrop-blur-md shadow-lg">
+        <button
+          type="button"
+          onClick={() => setNavMode('orbit')}
+          className={`rounded px-2 py-0.5 font-medium transition ${
+            navMode === 'orbit'
+              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
+              : 'text-slate-400 hover:text-slate-200 border border-transparent'
+          }`}
+          title="Arrastrar para rotar (Shift+arrastrar para mover)"
+        >
+          ↻ Rotar
+        </button>
+        <button
+          type="button"
+          onClick={() => setNavMode('pan')}
+          className={`rounded px-2 py-0.5 font-medium transition ${
+            navMode === 'pan'
+              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
+              : 'text-slate-400 hover:text-slate-200 border border-transparent'
+          }`}
+          title="Arrastrar para desplazar izquierda/derecha/arriba/abajo"
+        >
+          ✥ Mover
+        </button>
+        <span className="hidden md:inline pl-1 pr-1 text-[10px] text-slate-500">
+          ←↑↓→ / Shift
+        </span>
+      </div>
     </div>
   );
 }
