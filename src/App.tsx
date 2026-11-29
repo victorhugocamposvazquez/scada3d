@@ -235,8 +235,8 @@ export default function App() {
           )}
         </div>
 
-        {/* Desktop Right Inspector / Mobile Non-Blocking 60vh Drawer */}
-        <InspectorPanel />
+        {/* Desktop Right Inspector / Mobile Non-Blocking 60vh Drawer (hidden in Constructor to avoid 4-panel clutter) */}
+        {viewMode !== 'constructor' && <InspectorPanel />}
       </main>
 
       {/* Mobile Floating 2-Stage Bottom Sheet (Never hides upper global plant view!) */}

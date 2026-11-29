@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   Box,
+  Building2,
   ChevronDown,
   Columns2,
   Cpu,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { usePlantStore } from '../store/usePlantStore';
 import type { ScenarioId, ViewMode } from '../types/scada';
+import { ProjectsModal } from './ProjectsModal';
 
 const SCENARIOS: { id: ScenarioId; label: string; desc: string }[] = [
   { id: 'optimal', label: 'Operación Nominal IA', desc: 'COP 4.18 · Presión flotante estable' },
@@ -25,6 +27,11 @@ const SCENARIOS: { id: ScenarioId; label: string; desc: string }[] = [
 
 export function TopBar() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
+
+  const projects = usePlantStore((s) => s.projects);
+  const activeProjectId = usePlantStore((s) => s.activeProjectId);
+  const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
 
   const viewMode = usePlantStore((s) => s.viewMode);
   const setViewMode = usePlantStore((s) => s.setViewMode);
@@ -49,20 +56,29 @@ export function TopBar() {
   ];
 
   return (
-    <header className="relative z-40 h-12 shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-4 glass-panel border-x-0 border-t-0">
-      {/* Brand */}
+    <>
+      <header className="relative z-40 h-12 shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-4 glass-panel border-x-0 border-t-0">
+      {/* Brand + Global Active Installation Pill */}
       <div className="flex items-center gap-2 min-w-0">
         <div className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
           <Cpu className="w-4 h-4 text-sky-400" />
         </div>
-        <div className="leading-tight truncate">
-          <div className="text-xs sm:text-sm font-semibold tracking-tight text-white flex items-center gap-1.5">
-            <span>SCADA 3D</span>
-            <span className="hidden md:inline text-[11px] font-normal text-slate-400">
-              · FRÍO INDUSTRIAL
-            </span>
+        <div className="leading-tight truncate hidden sm:block">
+          <div className="text-xs sm:text-sm font-semibold tracking-tight text-white">
+            SCADA 3D
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setProjectsOpen(true)}
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/70 hover:border-sky-400/50 text-xs font-medium text-slate-100 max-w-[190px] sm:max-w-[230px] transition"
+          title="Cambiar o crear instalación frigorífica"
+        >
+          <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span className="truncate">{activeProject?.name ?? 'Instalación'}</span>
+          <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+        </button>
       </div>
 
       {/* View Mode Switcher (3D Real / SCADA 2D / Híbrido) */}
@@ -202,6 +218,8 @@ export function TopBar() {
           <span>Equipos</span>
         </button>
       </div>
-    </header>
+      </header>
+      <ProjectsModal open={projectsOpen} onClose={() => setProjectsOpen(false)} />
+    </>
   );
 }
