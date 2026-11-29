@@ -33,6 +33,7 @@ interface PlantStoreState {
 
   pidShowTags: boolean;
   pidShowFlow: boolean;
+  pidLight: boolean;
   pidLayer: 'realistic' | 'isa101' | 'thermal';
   engineeringGuideKey: string | null;
 
@@ -71,6 +72,7 @@ interface PlantStoreState {
   toggleTour: () => void;
   togglePidTags: () => void;
   togglePidFlow: () => void;
+  togglePidLight: () => void;
   setPidLayer: (layer: 'realistic' | 'isa101' | 'thermal') => void;
   setEngineeringGuideKey: (key: string | null) => void;
   setActiveTab: (tab: InspectorTab) => void;
@@ -123,6 +125,7 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
 
   pidShowTags: true,
   pidShowFlow: true,
+  pidLight: false,
   pidLayer: 'realistic',
   engineeringGuideKey: null,
 
@@ -190,6 +193,7 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
   toggleTour: () => set((s) => ({ tourActive: !s.tourActive })),
   togglePidTags: () => set((s) => ({ pidShowTags: !s.pidShowTags })),
   togglePidFlow: () => set((s) => ({ pidShowFlow: !s.pidShowFlow })),
+  togglePidLight: () => set((s) => ({ pidLight: !s.pidLight })),
   setPidLayer: (pidLayer) => set({ pidLayer }),
   setEngineeringGuideKey: (engineeringGuideKey) => set({ engineeringGuideKey }),
   setActiveTab: (activeTab) => set({ activeTab }),

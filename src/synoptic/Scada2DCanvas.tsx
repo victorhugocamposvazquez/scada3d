@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Flame, Layers, Maximize2, ShieldCheck, ZoomIn, ZoomOut } from 'lucide-react';
+import { BookOpen, Flame, Layers, Maximize2, Moon, ShieldCheck, Sun, ZoomIn, ZoomOut } from 'lucide-react';
 import { getGuideForAsset } from '../data/engineeringKnowledge';
 import { usePlantStore } from '../store/usePlantStore';
 import type {
@@ -41,8 +41,10 @@ export function Scada2DCanvas() {
   const setPidLayer = usePlantStore((s) => s.setPidLayer);
   const pidShowTags = usePlantStore((s) => s.pidShowTags);
   const pidShowFlow = usePlantStore((s) => s.pidShowFlow);
+  const pidLight = usePlantStore((s) => s.pidLight);
   const togglePidTags = usePlantStore((s) => s.togglePidTags);
   const togglePidFlow = usePlantStore((s) => s.togglePidFlow);
+  const togglePidLight = usePlantStore((s) => s.togglePidLight);
   const setEngineeringGuideKey = usePlantStore((s) => s.setEngineeringGuideKey);
 
   const selectedAsset = assets.find((a) => a.id === selectedId);
@@ -911,11 +913,12 @@ export function Scada2DCanvas() {
         const t = performance.now() / 1000;
         const layer = state.pidLayer;
         const isa101 = layer === 'isa101';
+        const isLight = state.pidLight;
         const lod = cam.scale >= 1.15;
         const assetMap = Object.fromEntries(state.assets.map((a) => [a.id, a])) as Record<string, PlantAsset>;
 
-        // Precision Deep Slate Blueprint Background
-        ctx.fillStyle = isa101 ? '#11161f' : '#090f19';
+        // Precision Slate / Daylight Engineering Background
+        ctx.fillStyle = isLight ? (isa101 ? '#e2e8f0' : '#dbe4ef') : isa101 ? '#11161f' : '#090f19';
         ctx.fillRect(0, 0, w, h);
 
         // Transform to Interactive Zoom/Pan World Coordinates
@@ -924,7 +927,7 @@ export function Scada2DCanvas() {
         ctx.scale(cam.scale, cam.scale);
 
         // Engineering Micro-Grid + Major Blueprint Grid
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.045)';
+        ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.065)' : 'rgba(148, 163, 184, 0.045)';
         ctx.lineWidth = 1;
         for (let gx = 0; gx <= WORLD_W; gx += 40) {
           ctx.beginPath();
@@ -946,16 +949,16 @@ export function Scada2DCanvas() {
           { x: 816, w: 584, txt: '3 · CONDENSACIÓN & 4 · EXPANSIÓN', col: '#f59e0b' }
         ];
         stages.forEach((st) => {
-          ctx.fillStyle = 'rgba(15, 23, 38, 0.85)';
+          ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(15, 23, 38, 0.85)';
           ctx.beginPath();
           ctx.roundRect(st.x, 18, st.w, 26, 7);
           ctx.fill();
-          ctx.strokeStyle = 'rgba(148,163,184,0.16)';
+          ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148,163,184,0.16)';
           ctx.lineWidth = 1;
           ctx.stroke();
           ctx.fillStyle = st.col;
           ctx.fillRect(st.x + 8, 25, 3, 12);
-          ctx.fillStyle = '#cbd5e1';
+          ctx.fillStyle = isLight ? '#1e293b' : '#cbd5e1';
           ctx.font = '700 10px Inter, sans-serif';
           ctx.textAlign = 'left';
           ctx.fillText(st.txt, st.x + 17, 34.5);
@@ -974,7 +977,7 @@ export function Scada2DCanvas() {
             h: 700,
             title: 'SALA DE COMPRESORES',
             kpi: `${compKw.toFixed(0)} kW · COP ${state.cop.toFixed(2)}`,
-            accent: '#38bdf8'
+            accent: isLight ? '#0284c7' : '#38bdf8'
           },
           {
             x: 472,
@@ -983,7 +986,7 @@ export function Scada2DCanvas() {
             h: 578,
             title: 'RECIPIENTES ASME',
             kpi: `${Math.round((assetMap['SEP-01'] as VesselAsset)?.levelPct ?? 64)}% / ${Math.round((assetMap['REC-01'] as VesselAsset)?.levelPct ?? 52)}%`,
-            accent: '#22d3ee'
+            accent: isLight ? '#0891b2' : '#22d3ee'
           },
           {
             x: 816,
@@ -992,7 +995,7 @@ export function Scada2DCanvas() {
             h: 252,
             title: 'CONDENSACIÓN EVAPORATIVA',
             kpi: `${state.highPressureBar.toFixed(1)} bar · ${((assetMap['COND-01'] as CondenserAsset)?.outletTemp ?? 29).toFixed(1)}°C`,
-            accent: '#f59e0b'
+            accent: isLight ? '#d97706' : '#f59e0b'
           },
           {
             x: 816,
@@ -1001,16 +1004,16 @@ export function Scada2DCanvas() {
             h: 416,
             title: 'CÁMARAS & TÚNEL -38°C',
             kpi: `${((assetMap['CAM-01'] as ChamberAsset)?.temp ?? -21.8).toFixed(1)}°C / ${((assetMap['CAM-02'] as ChamberAsset)?.temp ?? -18.1).toFixed(1)}°C`,
-            accent: '#60a5fa'
+            accent: isLight ? '#2563eb' : '#60a5fa'
           }
         ];
 
         zoneBoxes.forEach((zb) => {
-          ctx.fillStyle = 'rgba(13, 20, 32, 0.52)';
+          ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.56)' : 'rgba(13, 20, 32, 0.52)';
           ctx.beginPath();
           ctx.roundRect(zb.x, zb.y, zb.w, zb.h, 14);
           ctx.fill();
-          ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+          ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148,163,184,0.14)';
           ctx.lineWidth = 1;
           ctx.stroke();
 
@@ -1028,18 +1031,18 @@ export function Scada2DCanvas() {
           ctx.stroke();
 
           // Zone Title + Live KPI Pill
-          ctx.fillStyle = '#94a3b8';
+          ctx.fillStyle = isLight ? '#334155' : '#94a3b8';
           ctx.font = '700 10.5px Inter, sans-serif';
           ctx.textAlign = 'left';
           ctx.fillText(zb.title, zb.x + 14, zb.y + 22);
 
           ctx.font = '700 10.5px ui-monospace, monospace';
           const kw = ctx.measureText(zb.kpi).width + 14;
-          ctx.fillStyle = 'rgba(8, 13, 22, 0.85)';
+          ctx.fillStyle = isLight ? 'rgba(241, 245, 249, 0.96)' : 'rgba(8, 13, 22, 0.85)';
           ctx.beginPath();
           ctx.roundRect(zb.x + zb.w - kw - 12, zb.y + 10, kw, 19, 6);
           ctx.fill();
-          ctx.strokeStyle = 'rgba(148,163,184,0.22)';
+          ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.16)' : 'rgba(148,163,184,0.22)';
           ctx.lineWidth = 1;
           ctx.stroke();
           ctx.fillStyle = zb.accent;
@@ -1507,6 +1510,25 @@ export function Scada2DCanvas() {
               }`}
             >
               Flujo
+            </button>
+            <div className="w-px h-4 bg-slate-700 mx-0.5" />
+            <button
+              type="button"
+              onClick={togglePidLight}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white whitespace-nowrap"
+              title="Alternar modo Claro / Oscuro para salas iluminadas"
+            >
+              {pidLight ? (
+                <>
+                  <Sun className="w-3 h-3 text-amber-300" />
+                  <span>Claro</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3 h-3 text-sky-300" />
+                  <span>Oscuro</span>
+                </>
+              )}
             </button>
           </div>
 
