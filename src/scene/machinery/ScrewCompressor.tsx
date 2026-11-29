@@ -403,7 +403,21 @@ export function ScrewCompressor({
         </group>
       )}
 
-      <AssetModelLoader config={glbConfig} targetSize={asset.size} fallback={proceduralAssembly} />
+      {/* Poured Concrete Inertia Plinth (keeps GLB grounded just like procedural skid) */}
+      <mesh position={[0, 0.065, 0]} castShadow receiveShadow>
+        <boxGeometry args={[3.42, 0.13, 1.84]} />
+        <meshStandardMaterial
+          color="#6b7280"
+          map={tex.concreteMap}
+          bumpMap={tex.concreteBump}
+          bumpScale={0.02}
+          roughness={0.86}
+          metalness={0.05}
+        />
+      </mesh>
+      <group position={[0, 0.13, 0]}>
+        <AssetModelLoader config={glbConfig} targetSize={asset.size} fallback={proceduralAssembly} />
+      </group>
 
       {/* NH3 Leak Animated Volumetric Plume on COMP-01 */}
       {nh3Leak && asset.id === 'COMP-01' && (
