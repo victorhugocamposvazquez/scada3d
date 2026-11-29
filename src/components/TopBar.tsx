@@ -1,0 +1,193 @@
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  Bell,
+  Box,
+  ChevronDown,
+  Columns2,
+  Cpu,
+  Layers,
+  Menu,
+  Search,
+  Zap
+} from 'lucide-react';
+import { usePlantStore } from '../store/usePlantStore';
+import type { ScenarioId, ViewMode } from '../types/scada';
+
+const SCENARIOS: { id: ScenarioId; label: string; desc: string }[] = [
+  { id: 'optimal', label: 'Operación Nominal IA', desc: 'COP 4.18 · Presión flotante estable' },
+  { id: 'door_open', label: 'Puerta Abierta CAM-01', desc: 'Infiltración térmica + niebla' },
+  { id: 'high_head', label: 'Alta Presión Condensación', desc: '15.8 bar · Ensuciamiento COND-01' },
+  { id: 'nh3_leak', label: 'Fuga NH₃ Sala Máquinas', desc: 'Alarma crítica 38 ppm + enclavamiento' }
+];
+
+export function TopBar() {
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const viewMode = usePlantStore((s) => s.viewMode);
+  const setViewMode = usePlantStore((s) => s.setViewMode);
+  const cop = usePlantStore((s) => s.cop);
+  const totalKw = usePlantStore((s) => s.totalKw);
+  const nh3Ppm = usePlantStore((s) => s.nh3Ppm);
+  const events = usePlantStore((s) => s.events);
+  const scenario = usePlantStore((s) => s.scenario);
+  const applyScenario = usePlantStore((s) => s.applyScenario);
+  const setCmdOpen = usePlantStore((s) => s.setCmdOpen);
+  const setActiveTab = usePlantStore((s) => s.setActiveTab);
+  const mobileDrawerOpen = usePlantStore((s) => s.mobileDrawerOpen);
+  const setMobileDrawerOpen = usePlantStore((s) => s.setMobileDrawerOpen);
+
+  const unackCount = events.filter((e) => !e.ack).length;
+
+  const modes: { id: ViewMode; label: string; icon: typeof Box }[] = [
+    { id: '3d', label: '3D Real', icon: Box },
+    { id: '2d', label: 'SCADA 2D', icon: Layers },
+    { id: 'hybrid', label: 'Híbrido', icon: Columns2 }
+  ];
+
+  return (
+    <header className="relative z-40 h-12 shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-4 glass-panel border-x-0 border-t-0">
+      {/* Brand */}
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
+          <Cpu className="w-4 h-4 text-sky-400" />
+        </div>
+        <div className="leading-tight truncate">
+          <div className="text-xs sm:text-sm font-semibold tracking-tight text-white flex items-center gap-1.5">
+            <span>SCADA 2.0</span>
+            <span className="hidden md:inline text-[11px] font-normal text-slate-400">
+              · FRÍO INDUSTRIAL
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* View Mode Switcher (3D Real / SCADA 2D / Híbrido) */}
+      <div className="flex items-center bg-slate-900/90 p-0.5 rounded-lg border border-slate-700/60">
+        {modes.map(({ id, label, icon: Icon }) => {
+          const active = viewMode === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setViewMode(id)}
+              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-medium transition-all ${
+                active
+                  ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span className={id === 'hybrid' ? 'hidden sm:inline' : ''}>{label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Right KPI Pills & Actions */}
+      <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="hidden xl:flex items-center gap-1.5 font-mono text-xs">
+          <span className="px-2.5 py-1 rounded-full glass-chip text-slate-200">
+            COP <strong className="text-emerald-400">{cop.toFixed(2)}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-full glass-chip text-slate-200 flex items-center gap-1">
+            <Zap className="w-3 h-3 text-sky-400" />
+            {totalKw.toFixed(0)} kW
+          </span>
+          <span
+            className={`px-2.5 py-1 rounded-full glass-chip ${
+              nh3Ppm > 15
+                ? 'border-red-500/70 text-red-300 bg-red-950/60 animate-pulse'
+                : 'text-slate-200'
+            }`}
+          >
+            NH₃ <strong>{nh3Ppm.toFixed(0)} ppm</strong>
+          </span>
+        </div>
+
+        {/* Scenario Simulator Dropdown */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((o) => !o)}
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-medium transition-colors ${
+              scenario !== 'optimal'
+                ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                : 'glass-chip text-slate-200 hover:border-sky-400/50'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Simular</span>
+            <ChevronDown className="w-3 h-3 opacity-70" />
+          </button>
+
+          {menuOpen && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
+              <div className="absolute right-0 mt-1.5 w-64 rounded-xl glass-panel shadow-2xl p-1.5 z-50">
+                <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Escenarios de Planta
+                </div>
+                {SCENARIOS.map((sc) => (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => {
+                      applyScenario(sc.id);
+                      setMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-2.5 py-2 rounded-lg transition-colors ${
+                      scenario === sc.id ? 'bg-sky-500/20 text-sky-200' : 'hover:bg-slate-800/80 text-slate-200'
+                    }`}
+                  >
+                    <div className="text-xs font-medium">{sc.label}</div>
+                    <div className="text-[11px] text-slate-400">{sc.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Command Palette Trigger */}
+        <button
+          type="button"
+          onClick={() => setCmdOpen(true)}
+          title="Buscar equipo o comando (⌘K)"
+          className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg glass-chip text-xs text-slate-300 hover:text-white hover:border-sky-400/50"
+        >
+          <Search className="w-3.5 h-3.5" />
+          <kbd className="text-[10px] text-slate-400 font-mono">⌘K</kbd>
+        </button>
+
+        {/* Alarm Bell */}
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('alarms');
+            if (window.innerWidth < 1024) setMobileDrawerOpen(true);
+          }}
+          className="relative p-1.5 rounded-lg glass-chip text-slate-300 hover:text-white"
+          title="Registro de alarmas ISA-18.2"
+        >
+          <Bell className="w-4 h-4" />
+          {unackCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-[10px] font-bold text-white flex items-center justify-center">
+              {unackCount}
+            </span>
+          )}
+        </button>
+
+        {/* Mobile Equipos / Panel Drawer Toggle */}
+        <button
+          type="button"
+          onClick={() => setMobileDrawerOpen(!mobileDrawerOpen)}
+          className="lg:hidden flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-medium"
+        >
+          <Menu className="w-3.5 h-3.5" />
+          <span>Equipos</span>
+        </button>
+      </div>
+    </header>
+  );
+}

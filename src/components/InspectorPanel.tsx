@@ -1,0 +1,669 @@
+import { useRef, useState } from 'react';
+import {
+  Activity,
+  Bell,
+  Box,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  Crosshair,
+  Eye,
+  Power,
+  Sparkles,
+  Trash2,
+  Upload,
+  X
+} from 'lucide-react';
+import { usePlantStore, type InspectorTab } from '../store/usePlantStore';
+import type {
+  CameraPresetId,
+  ChamberAsset,
+  CompressorAsset,
+  CondenserAsset,
+  PlantAsset,
+  SubsystemKey,
+  VesselAsset
+} from '../types/scada';
+import { SparklineChart } from './SparklineChart';
+
+const SUBSYSTEM_META: {
+  key: SubsystemKey;
+  label: string;
+  camera: CameraPresetId;
+  accent: string;
+}[] = [
+  { key: 'chambers', label: 'Cámaras y Túnel', camera: 'chambers', accent: 'text-sky-400' },
+  { key: 'compressors', label: 'Sala de Compresores', camera: 'engine', accent: 'text-blue-400' },
+  { key: 'condensers', label: 'Condensación Evaporativa', camera: 'condensers', accent: 'text-amber-400' },
+  { key: 'vessels', label: 'Recipientes ASME', camera: 'engine', accent: 'text-cyan-400' }
+];
+
+function assetQuickSummary(a: PlantAsset): { primary: string; barPct: number; barColor: string } {
+  if (a.type === 'compressor') {
+    return {
+      primary: a.running ? `${Math.round(a.vfd)}% · ${a.powerKw.toFixed(0)} kW` : 'PARADO',
+      barPct: a.vfd,
+      barColor: a.status === 'error' ? 'bg-red-500' : 'bg-sky-400'
+    };
+  }
+  if (a.type === 'vessel') {
+    return {
+      primary: `${Math.round(a.levelPct)}% · ${a.pressureBar.toFixed(1)} bar`,
+      barPct: a.levelPct,
+      barColor: a.id === 'SEP-01' ? 'bg-cyan-400' : 'bg-amber-400'
+    };
+  }
+  if (a.type === 'condenser') {
+    return {
+      primary: `${a.outletTemp.toFixed(1)}°C · ${Math.round(a.fanVfd)}%`,
+      barPct: a.fanVfd,
+      barColor: a.status === 'warn' ? 'bg-amber-400' : 'bg-emerald-400'
+    };
+  }
+  const dev = Math.min(100, Math.max(8, 100 - Math.abs(a.temp - a.setpoint) * 14));
+  return {
+    primary: `${a.temp.toFixed(1)}°C / ${a.setpoint.toFixed(0)}°C`,
+    barPct: dev,
+    barColor: a.doorOpen ? 'bg-amber-400' : 'bg-sky-400'
+  };
+}
+
+export function InspectorPanel() {
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const activeTab = usePlantStore((s) => s.activeTab);
+  const setActiveTab = usePlantStore((s) => s.setActiveTab);
+  const subsystemFilter = usePlantStore((s) => s.subsystemFilter);
+  const setSubsystemFilter = usePlantStore((s) => s.setSubsystemFilter);
+
+  const assets = usePlantStore((s) => s.assets);
+  const selectedId = usePlantStore((s) => s.selectedId);
+  const selectAsset = usePlantStore((s) => s.selectAsset);
+  const setCameraPreset = usePlantStore((s) => s.setCameraPreset);
+  const focusAssetIn3D = usePlantStore((s) => s.focusAssetIn3D);
+
+  const cop = usePlantStore((s) => s.cop);
+  const totalKw = usePlantStore((s) => s.totalKw);
+  const highPressureBar = usePlantStore((s) => s.highPressureBar);
+  const copHistory = usePlantStore((s) => s.copHistory);
+  const kwHistory = usePlantStore((s) => s.kwHistory);
+  const events = usePlantStore((s) => s.events);
+  const ackAllAlarms = usePlantStore((s) => s.ackAllAlarms);
+  const applyAiOptimization = usePlantStore((s) => s.applyAiOptimization);
+
+  const toggleCompressorRun = usePlantStore((s) => s.toggleCompressorRun);
+  const setCompressorVfd = usePlantStore((s) => s.setCompressorVfd);
+  const setChamberSetpoint = usePlantStore((s) => s.setChamberSetpoint);
+  const toggleChamberDoor = usePlantStore((s) => s.toggleChamberDoor);
+  const toggleChamberDefrost = usePlantStore((s) => s.toggleChamberDefrost);
+  const setCondenserFan = usePlantStore((s) => s.setCondenserFan);
+
+  const glbOverrides = usePlantStore((s) => s.glbOverrides);
+  const setGlbOverride = usePlantStore((s) => s.setGlbOverride);
+
+  const mobileDrawerOpen = usePlantStore((s) => s.mobileDrawerOpen);
+  const setMobileDrawerOpen = usePlantStore((s) => s.setMobileDrawerOpen);
+
+  const selectedAsset = assets.find((a) => a.id === selectedId) ?? assets[0];
+
+  const handleGlbUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !selectedAsset) return;
+    const url = URL.createObjectURL(file);
+    setGlbOverride(selectedAsset.id, { url, fileName: file.name, scale: 1 });
+    e.target.value = '';
+  };
+
+  const tabs: { id: InspectorTab; label: string; icon: typeof Box }[] = [
+    { id: 'plant', label: 'Equipos', icon: Box },
+    { id: 'asset', label: 'Ficha', icon: Activity },
+    { id: 'ai', label: 'IA', icon: Sparkles },
+    { id: 'alarms', label: 'Alarmas', icon: Bell }
+  ];
+
+  const visibleGroups = SUBSYSTEM_META.filter(
+    (g) => subsystemFilter === 'all' || subsystemFilter === g.key
+  );
+
+  return (
+    <aside
+      className={`${
+        mobileDrawerOpen
+          ? 'fixed inset-x-2 bottom-2 h-[60vh] z-40 flex rounded-2xl shadow-2xl'
+          : 'hidden'
+      } lg:static lg:flex lg:w-[330px] lg:h-full lg:rounded-none lg:border-y-0 lg:border-r-0 shrink-0 flex-col glass-panel overflow-hidden`}
+    >
+      {/* Tabs Header */}
+      <div className="flex items-center justify-between px-2.5 pt-2 pb-1.5 border-b border-slate-700/50 shrink-0 gap-1">
+        <div className="flex items-center gap-1 flex-1">
+          {tabs.map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all ${
+                  active
+                    ? 'bg-sky-500/20 text-sky-200 border border-sky-400/40'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileDrawerOpen(false)}
+          className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* TAB 1: SUBSYSTEM-GROUPED EQUIPMENT DIRECTORY */}
+      {activeTab === 'plant' && (
+        <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          {/* Category Filter Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(
+              [
+                ['all', 'Todos'],
+                ['chambers', 'Cámaras'],
+                ['compressors', 'Compresores'],
+                ['condensers', 'Condens.'],
+                ['vessels', 'Recipientes']
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setSubsystemFilter(k)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors ${
+                  subsystemFilter === k
+                    ? 'bg-sky-500/25 border-sky-400/50 text-sky-100'
+                    : 'bg-slate-900/70 border-slate-700/60 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          {/* Collapsible Subsystem Groups */}
+          {visibleGroups.map((group) => {
+            const list = assets.filter((a) => a.subsystem === group.key);
+            const isCollapsed = !!collapsedGroups[group.key];
+            const warnCount = list.filter((a) => a.status !== 'ok').length;
+
+            const kpiText = (() => {
+              if (group.key === 'compressors') {
+                const kw = list.reduce((s, a) => s + (a as CompressorAsset).powerKw, 0);
+                return `${kw.toFixed(0)} kW`;
+              }
+              if (group.key === 'chambers') {
+                const avg = list.reduce((s, a) => s + (a as ChamberAsset).temp, 0) / list.length;
+                return `Media ${avg.toFixed(1)}°C`;
+              }
+              if (group.key === 'condensers') {
+                return `${highPressureBar.toFixed(1)} bar`;
+              }
+              return `${list.length} ASME`;
+            })();
+
+            return (
+              <div
+                key={group.key}
+                className="rounded-xl bg-slate-900/60 border border-slate-700/50 overflow-hidden"
+              >
+                <div className="flex items-center justify-between px-2.5 py-2 bg-slate-900/90">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsedGroups((prev) => ({ ...prev, [group.key]: !prev[group.key] }))
+                    }
+                    className="flex items-center gap-1.5 text-left min-w-0"
+                  >
+                    {isCollapsed ? (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    )}
+                    <span className={`text-xs font-semibold truncate ${group.accent}`}>
+                      {group.label}
+                    </span>
+                    {warnCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
+                        {warnCount}
+                      </span>
+                    )}
+                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono text-[10px] text-slate-400">{kpiText}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCameraPreset(group.camera);
+                        setMobileDrawerOpen(false);
+                      }}
+                      className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-500/20 text-[10px] text-slate-300 hover:text-sky-200 border border-slate-700/60"
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>Ver zona</span>
+                    </button>
+                  </div>
+                </div>
+
+                {!isCollapsed && (
+                  <div className="divide-y divide-slate-800/70">
+                    {list.map((a) => {
+                      const info = assetQuickSummary(a);
+                      const isSel = a.id === selectedId;
+                      const dot =
+                        a.status === 'error'
+                          ? 'bg-red-500'
+                          : a.status === 'warn'
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-400';
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => selectAsset(a.id, true, window.innerWidth < 1024)}
+                          className={`w-full text-left px-3 py-2 transition-colors ${
+                            isSel ? 'bg-sky-500/15' : 'hover:bg-slate-800/50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                              <span className={`w-2 h-2 rounded-full ${dot}`} />
+                              {a.id}
+                              <span className="text-[10px] font-normal text-slate-400">
+                                {a.tag}
+                              </span>
+                            </span>
+                            <span className="font-mono text-[11px] font-semibold text-sky-300">
+                              {info.primary}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate mt-0.5">{a.name}</div>
+                          <div className="h-1 w-full bg-slate-800 rounded-full overflow-hidden mt-1.5">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${info.barColor}`}
+                              style={{ width: `${Math.max(4, Math.min(100, info.barPct))}%` }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* TAB 2: SELECTED ASSET INSPECTOR + .GLB CAD LOADER */}
+      {activeTab === 'asset' && selectedAsset && (
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-white">{selectedAsset.id}</h2>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                  {selectedAsset.tag}
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 mt-0.5">{selectedAsset.name}</p>
+              <p className="text-[11px] text-slate-400">
+                {selectedAsset.model} · {selectedAsset.refrigerant}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => focusAssetIn3D(selectedAsset.id)}
+              className="p-2 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 hover:bg-sky-500/30"
+              title="Enfocar equipo en 3D"
+            >
+              <Crosshair className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Live Curve */}
+          <div className="rounded-xl bg-slate-900/75 border border-slate-700/50 p-3">
+            <div className="flex justify-between items-center mb-1.5">
+              <span className="text-[11px] font-medium text-slate-300">
+                {selectedAsset.type === 'compressor'
+                  ? 'Curva de consumo eléctrico'
+                  : selectedAsset.type === 'vessel'
+                    ? 'Nivel de refrigerante líquido'
+                    : 'Evolución térmica en vivo'}
+              </span>
+              <span className="text-[10px] font-mono text-emerald-400">LIVE · 2 Hz</span>
+            </div>
+            <SparklineChart
+              data={selectedAsset.history}
+              unit={
+                selectedAsset.type === 'compressor'
+                  ? ' kW'
+                  : selectedAsset.type === 'vessel'
+                    ? '%'
+                    : '°C'
+              }
+            />
+          </div>
+
+          {/* Asset-Specific Telemetry & Controls */}
+          {selectedAsset.type === 'compressor' && (() => {
+            const c = selectedAsset as CompressorAsset;
+            return (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                    <div className="text-[10px] text-slate-400">Presión descarga</div>
+                    <div className="font-mono text-sm font-bold text-white mt-0.5">
+                      {c.dischargeBar.toFixed(2)} bar
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                    <div className="text-[10px] text-slate-400">Presión aspiración</div>
+                    <div className="font-mono text-sm font-bold text-white mt-0.5">
+                      {c.suctionBar.toFixed(2)} bar
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                    <div className="text-[10px] text-slate-400">Temp. descarga</div>
+                    <div className="font-mono text-sm font-bold text-amber-300 mt-0.5">
+                      {c.dischargeTemp.toFixed(1)} °C
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                    <div className="text-[10px] text-slate-400">Temp. aceite</div>
+                    <div className="font-mono text-sm font-bold text-sky-300 mt-0.5">
+                      {c.oilTemp.toFixed(1)} °C
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-3 space-y-2.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-300">Frecuencia VFD</span>
+                    <span className="font-mono font-semibold text-sky-300">{Math.round(c.vfd)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(c.vfd)}
+                    onChange={(e) => setCompressorVfd(c.id, Number(e.target.value))}
+                    className="w-full scada-slider"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleCompressorRun(c.id)}
+                    className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                      c.running
+                        ? 'bg-red-500/15 border-red-500/40 text-red-200 hover:bg-red-500/25'
+                        : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/25'
+                    }`}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    {c.running ? 'Paro controlado de compresor' : 'Arrancar compresor'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          {(selectedAsset.type === 'chamber' || selectedAsset.type === 'tunnel') && (() => {
+            const ch = selectedAsset as ChamberAsset;
+            return (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                    <div className="text-[10px] text-slate-400">Temperatura actual</div>
+                    <div className="font-mono text-base font-bold text-sky-300 mt-0.5">
+                      {ch.temp.toFixed(1)} °C
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                    <div className="text-[10px] text-slate-400">Humedad relativa</div>
+                    <div className="font-mono text-base font-bold text-white mt-0.5">{ch.humidity} %</div>
+                  </div>
+                </div>
+                <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-3 space-y-2.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-300">Consigna (Setpoint)</span>
+                    <span className="font-mono font-semibold text-sky-300">
+                      {ch.setpoint.toFixed(1)} °C
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-40}
+                    max={5}
+                    step={0.5}
+                    value={ch.setpoint}
+                    onChange={(e) => setChamberSetpoint(ch.id, Number(e.target.value))}
+                    className="w-full scada-slider"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleChamberDoor(ch.id)}
+                      className={`py-2 rounded-xl text-xs font-medium border ${
+                        ch.doorOpen
+                          ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                          : 'bg-slate-800 border-slate-700 text-slate-200'
+                      }`}
+                    >
+                      {ch.doorOpen ? 'Cerrar puerta' : 'Simular puerta'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleChamberDefrost(ch.id)}
+                      className={`py-2 rounded-xl text-xs font-medium border ${
+                        ch.defrost
+                          ? 'bg-orange-500/20 border-orange-400/50 text-orange-200'
+                          : 'bg-slate-800 border-slate-700 text-slate-200'
+                      }`}
+                    >
+                      {ch.defrost ? 'Fin desescarche' : 'Desescarche'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {selectedAsset.type === 'condenser' && (() => {
+            const cd = selectedAsset as CondenserAsset;
+            return (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                    <div className="text-[10px] text-slate-400">Temp. salida NH₃</div>
+                    <div className="font-mono text-sm font-bold text-white mt-0.5">
+                      {cd.outletTemp.toFixed(1)} °C
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                    <div className="text-[10px] text-slate-400">Ensuciamiento haz</div>
+                    <div className="font-mono text-sm font-bold text-amber-300 mt-0.5">
+                      {cd.foulingPct} %
+                    </div>
+                  </div>
+                </div>
+                <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-3 space-y-2">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-300">Ventiladores axiales</span>
+                    <span className="font-mono text-sky-300 font-semibold">
+                      {Math.round(cd.fanVfd)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(cd.fanVfd)}
+                    onChange={(e) => setCondenserFan(cd.id, Number(e.target.value))}
+                    className="w-full scada-slider"
+                  />
+                </div>
+              </div>
+            );
+          })()}
+
+          {selectedAsset.type === 'vessel' && (() => {
+            const v = selectedAsset as VesselAsset;
+            return (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                  <div className="text-[10px] text-slate-400">Nivel líquido</div>
+                  <div className="font-mono text-base font-bold text-cyan-300 mt-0.5">
+                    {v.levelPct.toFixed(1)} %
+                  </div>
+                </div>
+                <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
+                  <div className="text-[10px] text-slate-400">Presión ASME</div>
+                  <div className="font-mono text-base font-bold text-white mt-0.5">
+                    {v.pressureBar.toFixed(2)} bar
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* PRODUCTION .GLB CAD MODEL INJECTOR */}
+          <div className="rounded-xl bg-slate-900/75 border border-dashed border-slate-600/70 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-200">Modelo CAD 3D (.glb)</span>
+              <span className="text-[10px] font-mono text-sky-400">
+                {glbOverrides[selectedAsset.id] ? 'GLB ACTIVO' : 'Procedural PBR'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-snug">
+              Sustituye este equipo en vivo por tu propio modelo CAD <code className="text-slate-300">.glb</code> (Mycom, GEA, Bitzer, Evapco).
+            </p>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".glb,.gltf"
+              onChange={handleGlbUpload}
+              className="hidden"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-medium"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Cargar .glb</span>
+              </button>
+              {glbOverrides[selectedAsset.id] && (
+                <button
+                  type="button"
+                  onClick={() => setGlbOverride(selectedAsset.id, null)}
+                  className="p-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-300 hover:bg-red-500/25"
+                  title="Volver al modelo PBR por defecto"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: AI ENERGY OPTIMIZER */}
+      {activeTab === 'ai' && (
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+          <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                Copiloto Termodinámico IA
+              </span>
+              <span className="font-mono text-xs font-bold text-emerald-200">COP {cop.toFixed(2)}</span>
+            </div>
+            <p className="text-[11px] text-slate-300 mt-1.5 leading-relaxed">
+              Ajuste continuo de presión de condensación flotante y reparto de carga VFD entre COMP-01 y COMP-02. Ahorro estimado: <strong className="text-white">11.4 % (~4 280 €/mes)</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={applyAiOptimization}
+              className="mt-2.5 w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold"
+            >
+              Aplicar consigna óptima IA
+            </button>
+          </div>
+
+          <div className="rounded-xl bg-slate-900/75 border border-slate-700/50 p-3">
+            <div className="text-[11px] text-slate-300 mb-1">COP Global de Planta</div>
+            <SparklineChart data={copHistory} color="#34d399" height={52} />
+          </div>
+
+          <div className="rounded-xl bg-slate-900/75 border border-slate-700/50 p-3">
+            <div className="flex justify-between text-[11px] text-slate-300 mb-1">
+              <span>Potencia Eléctrica Total</span>
+              <span className="font-mono text-sky-300 font-semibold">{totalKw.toFixed(1)} kW</span>
+            </div>
+            <SparklineChart data={kwHistory} color="#38bdf8" height={52} unit=" kW" />
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: ISA-18.2 ALARM LOG */}
+      {activeTab === 'alarms' && (
+        <div className="flex-1 flex flex-col overflow-hidden p-3 space-y-2.5">
+          <div className="flex items-center justify-between shrink-0">
+            <span className="text-xs font-semibold text-slate-200">Registro ISA-18.2</span>
+            <button
+              type="button"
+              onClick={ackAllAlarms}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 border border-slate-700"
+            >
+              <CheckCheck className="w-3.5 h-3.5 text-emerald-400" />
+              Reconocer todas
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto space-y-2">
+            {events.map((evt) => {
+              const badge =
+                evt.severity === 'error'
+                  ? 'border-red-500/50 bg-red-950/40'
+                  : evt.severity === 'warn'
+                    ? 'border-amber-400/50 bg-amber-950/35'
+                    : 'border-slate-700/60 bg-slate-900/70';
+              return (
+                <button
+                  key={evt.id}
+                  type="button"
+                  onClick={() => selectAsset(evt.assetId, true, window.innerWidth < 1024)}
+                  className={`w-full text-left rounded-xl p-2.5 border transition-colors ${badge} ${
+                    evt.ack ? 'opacity-70' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="font-bold text-white">{evt.assetId}</span>
+                    <span className="text-slate-400">
+                      {evt.timestamp} {evt.ack ? '· ACK' : '· NUEVA'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-200 mt-1 leading-snug">{evt.message}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
