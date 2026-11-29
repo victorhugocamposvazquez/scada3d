@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   Activity,
   Bell,
+  BookOpen,
   Box,
   CheckCheck,
   ChevronDown,
@@ -14,6 +15,7 @@ import {
   Upload,
   X
 } from 'lucide-react';
+import { getGuideForAsset } from '../data/engineeringKnowledge';
 import { usePlantStore, type InspectorTab } from '../store/usePlantStore';
 import type {
   CameraPresetId,
@@ -324,14 +326,29 @@ export function InspectorPanel() {
                 {selectedAsset.model} · {selectedAsset.refrigerant}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => focusAssetIn3D(selectedAsset.id)}
-              className="p-2 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 hover:bg-sky-500/30"
-              title="Enfocar equipo en 3D"
-            >
-              <Crosshair className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  usePlantStore
+                    .getState()
+                    .setEngineeringGuideKey(getGuideForAsset(selectedAsset.id, selectedAsset.type).key)
+                }
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700 hover:border-sky-400/50 text-sky-300 text-[11px] font-semibold"
+                title="Abrir ficha técnica e ingeniería del equipo"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>ⓘ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => focusAssetIn3D(selectedAsset.id)}
+                className="p-2 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 hover:bg-sky-500/30"
+                title="Enfocar equipo en 3D"
+              >
+                <Crosshair className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Live Curve */}

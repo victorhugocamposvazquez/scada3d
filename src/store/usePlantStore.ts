@@ -33,6 +33,8 @@ interface PlantStoreState {
 
   pidShowTags: boolean;
   pidShowFlow: boolean;
+  pidLayer: 'realistic' | 'isa101' | 'thermal';
+  engineeringGuideKey: string | null;
 
   activeTab: InspectorTab;
   subsystemFilter: 'all' | SubsystemKey;
@@ -69,6 +71,8 @@ interface PlantStoreState {
   toggleTour: () => void;
   togglePidTags: () => void;
   togglePidFlow: () => void;
+  setPidLayer: (layer: 'realistic' | 'isa101' | 'thermal') => void;
+  setEngineeringGuideKey: (key: string | null) => void;
   setActiveTab: (tab: InspectorTab) => void;
   setSubsystemFilter: (f: 'all' | SubsystemKey) => void;
   setMobileSheet: (open: boolean, expanded?: boolean) => void;
@@ -119,6 +123,8 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
 
   pidShowTags: true,
   pidShowFlow: true,
+  pidLayer: 'realistic',
+  engineeringGuideKey: null,
 
   activeTab: 'asset',
   subsystemFilter: 'all',
@@ -184,6 +190,8 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
   toggleTour: () => set((s) => ({ tourActive: !s.tourActive })),
   togglePidTags: () => set((s) => ({ pidShowTags: !s.pidShowTags })),
   togglePidFlow: () => set((s) => ({ pidShowFlow: !s.pidShowFlow })),
+  setPidLayer: (pidLayer) => set({ pidLayer }),
+  setEngineeringGuideKey: (engineeringGuideKey) => set({ engineeringGuideKey }),
   setActiveTab: (activeTab) => set({ activeTab }),
   setSubsystemFilter: (subsystemFilter) => set({ subsystemFilter }),
 

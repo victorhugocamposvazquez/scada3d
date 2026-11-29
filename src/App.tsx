@@ -11,6 +11,7 @@ import {
   Wind
 } from 'lucide-react';
 import { CommandPalette } from './components/CommandPalette';
+import { EngineeringInfoModal } from './components/EngineeringInfoModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { MobileBottomSheet } from './components/MobileBottomSheet';
 import { TopBar } from './components/TopBar';
@@ -35,10 +36,8 @@ export default function App() {
   const activePreset = usePlantStore((s) => s.activePreset);
   const setCameraPreset = usePlantStore((s) => s.setCameraPreset);
 
-  const pidShowTags = usePlantStore((s) => s.pidShowTags);
-  const pidShowFlow = usePlantStore((s) => s.pidShowFlow);
-  const togglePidTags = usePlantStore((s) => s.togglePidTags);
-  const togglePidFlow = usePlantStore((s) => s.togglePidFlow);
+  const engineeringGuideKey = usePlantStore((s) => s.engineeringGuideKey);
+  const setEngineeringGuideKey = usePlantStore((s) => s.setEngineeringGuideKey);
 
   const nh3Ppm = usePlantStore((s) => s.nh3Ppm);
   const highPressureBar = usePlantStore((s) => s.highPressureBar);
@@ -216,7 +215,7 @@ export default function App() {
             </section>
           )}
 
-          {/* REALISTIC 2D/2.5D SCADA SYNOPTIC VIEWPORT */}
+          {/* NEXT-GEN INTERACTIVE 2D/2.5D SCADA SYNOPTIC VIEWPORT */}
           {viewMode !== '3d' && (
             <section
               className={`relative min-w-0 min-h-0 overflow-hidden ${
@@ -224,29 +223,6 @@ export default function App() {
               }`}
             >
               <Scada2DCanvas />
-              <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5">
-                <span className="px-2.5 py-1 rounded-lg glass-chip text-[11px] font-semibold text-slate-200">
-                  SCADA 2D · Sinóptico NH₃ / CO₂
-                </span>
-                <button
-                  type="button"
-                  onClick={togglePidTags}
-                  className={`px-2 py-1 rounded-lg glass-chip text-[11px] ${
-                    pidShowTags ? 'text-sky-300' : 'text-slate-400'
-                  }`}
-                >
-                  Manóm.: {pidShowTags ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  type="button"
-                  onClick={togglePidFlow}
-                  className={`px-2 py-1 rounded-lg glass-chip text-[11px] ${
-                    pidShowFlow ? 'text-sky-300' : 'text-slate-400'
-                  }`}
-                >
-                  Flujo: {pidShowFlow ? 'ON' : 'OFF'}
-                </button>
-              </div>
             </section>
           )}
         </div>
@@ -260,6 +236,13 @@ export default function App() {
 
       {/* ⌘K Command Palette */}
       <CommandPalette />
+
+      {/* Contextual Refrigeration Engineering Knowledge Modal (ⓘ) */}
+      <EngineeringInfoModal
+        guideKey={engineeringGuideKey}
+        onSelectGuide={setEngineeringGuideKey}
+        onClose={() => setEngineeringGuideKey(null)}
+      />
     </div>
   );
 }
