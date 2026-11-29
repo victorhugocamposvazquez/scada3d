@@ -108,3 +108,21 @@ export interface CameraTargetState {
   target: [number, number, number];
   nonce: number;
 }
+
+export type CoolingSystemType =
+  | 'NH₃ / CO₂ Cascada'
+  | 'NH₃ Bombeado'
+  | 'CO₂ Transcrítico'
+  | 'Glicol / Salmuera';
+
+export interface PlantProject {
+  id: string;
+  name: string;
+  client: string;
+  location: string;
+  systemType: CoolingSystemType;
+  isDemo?: boolean;
+  assets: PlantAsset[];
+  customPipes: CustomPipeConnection[];
+  updatedAt: string;
+}

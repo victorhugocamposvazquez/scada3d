@@ -1,5 +1,16 @@
 import { BookOpen, CheckCircle2, Cpu, ShieldAlert, Sparkles, Wrench, X } from 'lucide-react';
 import { ENGINEERING_GUIDES, type EngineeringGuide } from '../data/engineeringKnowledge';
+import type { AssetType } from '../types/scada';
+import { AssetPreview3D } from './AssetPreview3D';
+
+function guideKeyToAssetType(key: string): AssetType | null {
+  if (key.includes('compressor')) return 'compressor';
+  if (key.includes('vessel') || key.includes('separator') || key.includes('receiver')) return 'vessel';
+  if (key.includes('condenser')) return 'condenser';
+  if (key.includes('tunnel')) return 'tunnel';
+  if (key.includes('chamber')) return 'chamber';
+  return null;
+}
 
 export function EngineeringInfoModal({
   guideKey,
@@ -15,6 +26,7 @@ export function EngineeringInfoModal({
     ENGINEERING_GUIDES[guideKey] ?? ENGINEERING_GUIDES.compressor_nh3;
 
   const allGuides = Object.values(ENGINEERING_GUIDES);
+  const previewKind = guideKeyToAssetType(guide.key);
 
   return (
     <div
@@ -80,6 +92,8 @@ export function EngineeringInfoModal({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {previewKind && <AssetPreview3D kind={previewKind} heightClass="h-48" />}
+
           {/* Function + Studio Decision Criterion */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-xl bg-slate-900/70 border border-slate-700/60 p-3">
