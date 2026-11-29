@@ -352,7 +352,7 @@ function PlantWorld({ navMode }: { navMode: 'orbit' | 'pan' }) {
   );
 }
 
-export function PlantScene3D() {
+export function PlantScene3D({ hideHud = false }: { hideHud?: boolean } = {}) {
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
   const [navMode, setNavMode] = useState<'orbit' | 'pan'>('orbit');
 
@@ -373,35 +373,37 @@ export function PlantScene3D() {
       </Canvas>
 
       {/* Trackpad-friendly Orbit / Pan toggle + keyboard hint */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-950/80 px-1.5 py-1 text-[11px] text-slate-300 backdrop-blur-md shadow-lg">
-        <button
-          type="button"
-          onClick={() => setNavMode('orbit')}
-          className={`rounded px-2 py-0.5 font-medium transition ${
-            navMode === 'orbit'
-              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
-              : 'text-slate-400 hover:text-slate-200 border border-transparent'
-          }`}
-          title="Arrastrar para rotar (Shift+arrastrar para mover)"
-        >
-          ↻ Rotar
-        </button>
-        <button
-          type="button"
-          onClick={() => setNavMode('pan')}
-          className={`rounded px-2 py-0.5 font-medium transition ${
-            navMode === 'pan'
-              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
-              : 'text-slate-400 hover:text-slate-200 border border-transparent'
-          }`}
-          title="Arrastrar para desplazar izquierda/derecha/arriba/abajo"
-        >
-          ✥ Mover
-        </button>
-        <span className="hidden md:inline pl-1 pr-1 text-[10px] text-slate-500">
-          ←↑↓→ / Shift
-        </span>
-      </div>
+      {!hideHud && (
+        <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-950/80 px-1.5 py-1 text-[11px] text-slate-300 backdrop-blur-md shadow-lg">
+          <button
+            type="button"
+            onClick={() => setNavMode('orbit')}
+            className={`rounded px-2 py-0.5 font-medium transition ${
+              navMode === 'orbit'
+                ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
+                : 'text-slate-400 hover:text-slate-200 border border-transparent'
+            }`}
+            title="Arrastrar para rotar (Shift+arrastrar para mover)"
+          >
+            ↻ Rotar
+          </button>
+          <button
+            type="button"
+            onClick={() => setNavMode('pan')}
+            className={`rounded px-2 py-0.5 font-medium transition ${
+              navMode === 'pan'
+                ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
+                : 'text-slate-400 hover:text-slate-200 border border-transparent'
+            }`}
+            title="Arrastrar para desplazar izquierda/derecha/arriba/abajo"
+          >
+            ✥ Mover
+          </button>
+          <span className="hidden md:inline pl-1 pr-1 text-[10px] text-slate-500">
+            ←↑↓→ / Shift
+          </span>
+        </div>
+      )}
     </div>
   );
 }

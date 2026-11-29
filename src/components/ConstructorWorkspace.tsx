@@ -140,6 +140,7 @@ export function ConstructorWorkspace() {
   const importPlantJson = usePlantStore((s) => s.importPlantJson);
   const resetPlantToDefault = usePlantStore((s) => s.resetPlantToDefault);
   const setEngineeringGuideKey = usePlantStore((s) => s.setEngineeringGuideKey);
+  const setViewMode = usePlantStore((s) => s.setViewMode);
 
   const [tool, setTool] = useState<'move' | 'pipe'>('move');
   const [pipeKind, setPipeKind] = useState<PipeKind>('suction');
@@ -424,6 +425,67 @@ export function ConstructorWorkspace() {
               </button>
             )}
           </div>
+        </div>
+
+        {/* Guided 4-Step Flow Indicator */}
+        <div className="shrink-0 px-3 py-1.5 border-b border-slate-800/80 bg-[#090f1a] flex flex-wrap items-center gap-2 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setNewProjOpen(true)}
+            className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800/90 text-slate-200 hover:text-white border border-slate-700"
+          >
+            <span className="w-4 h-4 rounded-full bg-sky-500/25 text-sky-300 font-bold flex items-center justify-center text-[10px]">
+              1
+            </span>
+            Instalación
+          </button>
+          <span className="text-slate-600">→</span>
+          <button
+            type="button"
+            onClick={() => {
+              setTool('move');
+              setPipeSourceId(null);
+            }}
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border ${
+              tool === 'move'
+                ? 'bg-sky-500/15 border-sky-400/50 text-sky-200 font-semibold'
+                : 'bg-slate-800/70 border-slate-700 text-slate-300'
+            }`}
+          >
+            <span className="w-4 h-4 rounded-full bg-sky-500/25 text-sky-300 font-bold flex items-center justify-center text-[10px]">
+              2
+            </span>
+            Colocar equipos ({assets.length})
+          </button>
+          <span className="text-slate-600">→</span>
+          <button
+            type="button"
+            onClick={() => {
+              setTool('pipe');
+              setPipeSourceId(null);
+            }}
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border ${
+              tool === 'pipe'
+                ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 font-semibold'
+                : 'bg-slate-800/70 border-slate-700 text-slate-300'
+            }`}
+          >
+            <span className="w-4 h-4 rounded-full bg-amber-500/25 text-amber-300 font-bold flex items-center justify-center text-[10px]">
+              3
+            </span>
+            Conectar tuberías ({customPipes.length})
+          </button>
+          <span className="text-slate-600">→</span>
+          <button
+            type="button"
+            onClick={() => setViewMode('3d')}
+            className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 font-semibold"
+          >
+            <span className="w-4 h-4 rounded-full bg-emerald-500/30 text-emerald-200 font-bold flex items-center justify-center text-[10px]">
+              4
+            </span>
+            Abrir SCADA 3D
+          </button>
         </div>
 
         {/* Main Toolbar (never breaks or clips!) */}
@@ -776,7 +838,7 @@ export function ConstructorWorkspace() {
               <div className="flex-1 min-h-0 p-2">
                 {preview3DMode === 'plant' ? (
                   <div className="w-full h-full rounded-xl overflow-hidden border border-slate-800">
-                    <PlantScene3D />
+                    <PlantScene3D hideHud />
                   </div>
                 ) : selectedAsset ? (
                   <AssetPreview3D kind={selectedAsset.type} heightClass="h-full" />
