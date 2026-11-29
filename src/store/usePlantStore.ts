@@ -172,7 +172,7 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
 
     if (focus3d) {
       const [ax, ay, az] = asset.pos;
-      const dist = asset.type === 'chamber' || asset.type === 'tunnel' ? 9.5 : 6.8;
+      const dist = asset.type === 'chamber' || asset.type === 'tunnel' ? 7.6 : 4.8;
       patch.tourActive = false;
       patch.cameraTarget = {
         position: [ax + dist * 0.62, ay + dist * 0.44 + 1.1, az + dist * 0.72],

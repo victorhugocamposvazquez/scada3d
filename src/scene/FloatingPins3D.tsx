@@ -31,11 +31,13 @@ const PIN_Y_EXTRA: Record<string, number> = {
 export function FloatingPins3D({
   assets,
   selectedId,
-  onSelect
+  onSelect,
+  onFocus
 }: {
   assets: PlantAsset[];
   selectedId: string;
   onSelect: (id: string) => void;
+  onFocus?: (id: string) => void;
 }) {
   return (
     <>
@@ -70,6 +72,10 @@ export function FloatingPins3D({
               onClick={(e) => {
                 e.stopPropagation();
                 onSelect(a.id);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onFocus?.(a.id);
               }}
               className={`pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 rounded-md border backdrop-blur-md shadow-lg transition-all duration-150 select-none whitespace-nowrap ${pillClass}`}
             >
