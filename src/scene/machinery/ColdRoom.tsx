@@ -228,9 +228,16 @@ export function ColdRoom({
         <meshStandardMaterial color={frameColor} metalness={0.88} roughness={0.22} />
       </mesh>
 
-      {/* Animated Heavy Insulated Sliding Cold-Room Door + Overhead Rail + LED Status Lintel */}
+      {/* Animated Heavy Insulated Sliding Cold-Room Door + Overhead Rail + Safety Bollards */}
       {!isTunnel && (
         <group>
+          {/* Yellow Steel Forklift Protection Bollards flanking doorway */}
+          {[-1.08, 1.08].map((bx) => (
+            <mesh key={bx} position={[bx, 0.52, sz / 2 + 0.34]} castShadow>
+              <cylinderGeometry args={[0.065, 0.065, 1.04, 14]} />
+              <meshStandardMaterial color="#eab308" metalness={0.35} roughness={0.38} />
+            </mesh>
+          ))}
           <mesh position={[0, 0.14, sz / 2]}>
             <boxGeometry args={[sx, 0.28, 0.1]} />
             <meshStandardMaterial color="#b8c4d0" map={tex.steelMap} metalness={0.86} roughness={0.26} />
@@ -250,6 +257,13 @@ export function ColdRoom({
           </mesh>
 
           <group ref={doorRef}>
+            {/* Overhead Stainless Trolley Rollers */}
+            {[-0.48, 0.48].map((rx) => (
+              <mesh key={rx} position={[rx, 2.68, sz / 2 + 0.11]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.06, 0.06, 0.05, 14]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.2} />
+              </mesh>
+            ))}
             <mesh position={[0, 1.32, sz / 2 + 0.09]} castShadow receiveShadow>
               <boxGeometry args={[1.54, 2.58, 0.16]} />
               <meshStandardMaterial
