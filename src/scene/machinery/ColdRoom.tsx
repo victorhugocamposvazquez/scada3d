@@ -1,8 +1,91 @@
-import { useMemo, useRef } from 'react';
+import React, { Suspense, useMemo, useRef } from 'react';
+import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { ChamberAsset, Lens3D } from '../../types/scada';
 import { getIndustrialTextures } from '../textures';
+
+function NormalizedProp({
+  url,
+  position,
+  rotation = [0, 0, 0],
+  targetHeight
+}: {
+  url: string;
+  position: [number, number, number];
+  rotation?: [number, number, number];
+  targetHeight: number;
+}) {
+  const { scene } = useGLTF(url, true);
+  const obj = useMemo(() => {
+    const clone = scene.clone(true);
+    clone.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        const m = c as THREE.Mesh;
+        m.castShadow = true;
+        m.receiveShadow = true;
+      }
+    });
+    const box = new THREE.Box3().setFromObject(clone);
+    const sz = new THREE.Vector3();
+    const ctr = new THREE.Vector3();
+    box.getSize(sz);
+    box.getCenter(ctr);
+    const sc = targetHeight / Math.max(sz.y, 0.01);
+    clone.scale.setScalar(sc);
+    clone.position.set(-ctr.x * sc, -box.min.y * sc, -ctr.z * sc);
+    return clone;
+  }, [scene, targetHeight]);
+
+  return (
+    <group position={position} rotation={rotation}>
+      <primitive object={obj} />
+    </group>
+  );
+}
+
+class PropErrorBoundary extends React.Component<
+  { fallback: React.ReactNode; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { fallback: React.ReactNode; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
+function RealColdRoomStorage() {
+  return (
+    <group>
+      {[-1.42, 1.42].map((rx) => (
+        <group key={rx} position={[rx, 0.08, -0.5]}>
+          {/* Real Poly Haven CC0 Industrial Metal Rack */}
+          <NormalizedProp
+            url="/models/metal_rack.glb"
+            position={[0, 0, 0]}
+            rotation={[0, Math.PI / 2, 0]}
+            targetHeight={2.35}
+          />
+          {/* Real Poly Haven CC0 Plastic Crates stacked on shelf levels */}
+          {[-0.45, 0.45].map((cz) => (
+            <group key={cz}>
+              <NormalizedProp url="/models/plastic_crate.glb" position={[0, 0.14, cz]} targetHeight={0.38} />
+              <NormalizedProp url="/models/plastic_crate.glb" position={[0, 0.88, cz]} targetHeight={0.38} />
+              <NormalizedProp url="/models/plastic_crate.glb" position={[0, 1.62, cz]} targetHeight={0.38} />
+            </group>
+          ))}
+        </group>
+      ))}
+    </group>
+  );
+}
 
 function tempToColdHex(t: number): string {
   const n = Math.max(0, Math.min(1, (t + 40) / 50));
@@ -97,85 +180,46 @@ export function ColdRoom({
         />
       </mesh>
 
-      {/* Interior Cutaway: Pallet Racks + Individual Euro-Pallet Cartons + Detailed Ceiling Evaporators */}
+      {/* Interior Cutaway: Real Poly Haven CC0 Racks & Crates (with procedural fallback) + Ceiling Evaporators */}
       {cutaway && !isTunnel && (
         <group>
-          {[-1.38, 1.38].map((rx) => (
-            <group key={rx} position={[rx, 0, -0.5]}>
-              {/* Heavy Blue Steel Racking Uprights */}
-              {[-0.95, 0.95].map((rz) => (
-                <group key={rz}>
-                  <mesh position={[-0.45, 1.25, rz]} castShadow>
-                    <boxGeometry args={[0.06, 2.42, 0.06]} />
-                    <meshStandardMaterial color="#1d4ed8" metalness={0.62} roughness={0.38} />
-                  </mesh>
-                  <mesh position={[0.45, 1.25, rz]} castShadow>
-                    <boxGeometry args={[0.06, 2.42, 0.06]} />
-                    <meshStandardMaterial color="#1d4ed8" metalness={0.62} roughness={0.38} />
-                  </mesh>
-                </group>
-              ))}
-              {/* Orange Steel Crossbeams + Two Individual Euro-Pallets per Level */}
-              {[0, 1].map((lv) => (
-                <group key={lv} position={[0, lv * 1.14, 0]}>
-                  {lv === 1 &&
-                    [-0.45, 0.45].map((bx) => (
-                      <mesh key={bx} position={[bx, 0.04, 0]}>
-                        <boxGeometry args={[0.05, 0.07, 1.98]} />
-                        <meshStandardMaterial color="#ea580c" roughness={0.45} metalness={0.4} />
-                      </mesh>
+          <PropErrorBoundary
+            fallback={
+              <group>
+                {[-1.38, 1.38].map((rx) => (
+                  <group key={rx} position={[rx, 0, -0.5]}>
+                    {[-0.95, 0.95].map((rz) => (
+                      <group key={rz}>
+                        <mesh position={[-0.45, 1.25, rz]} castShadow>
+                          <boxGeometry args={[0.06, 2.42, 0.06]} />
+                          <meshStandardMaterial color="#1d4ed8" metalness={0.62} roughness={0.38} />
+                        </mesh>
+                        <mesh position={[0.45, 1.25, rz]} castShadow>
+                          <boxGeometry args={[0.06, 2.42, 0.06]} />
+                          <meshStandardMaterial color="#1d4ed8" metalness={0.62} roughness={0.38} />
+                        </mesh>
+                      </group>
                     ))}
-                  {[-0.54, 0.54].map((pz, pIdx) => (
-                    <group key={pIdx} position={[0, 0.11, pz]}>
-                      {/* Wooden Euro-Pallet */}
-                      <mesh castShadow>
-                        <boxGeometry args={[0.92, 0.09, 0.96]} />
-                        <meshStandardMaterial color="#855832" roughness={0.92} metalness={0.02} />
-                      </mesh>
-                      {/* Stacked Individual Cartons (2x2x2) */}
-                      {[-0.21, 0.21].map((cx, ci) =>
-                        [-0.22, 0.22].map((cz, cj) =>
-                          [0.2, 0.52].map((cy, ck) => (
-                            <mesh
-                              key={`${ci}-${cj}-${ck}`}
-                              position={[cx, cy, cz]}
-                              castShadow
-                              receiveShadow
-                            >
-                              <boxGeometry args={[0.39, 0.29, 0.41]} />
-                              <meshStandardMaterial
-                                color={
-                                  lens === 'thermal'
-                                    ? tempToColdHex(asset.temp + 1.5)
-                                    : (ci + cj + ck) % 2 === 0
-                                      ? '#c9ab88'
-                                      : '#b99976'
-                                }
-                                roughness={0.78}
-                                metalness={0.04}
-                              />
-                            </mesh>
-                          ))
-                        )
-                      )}
-                      {/* Translucent Stretch-Wrap Film Sleeve */}
-                      <mesh position={[0, 0.36, 0]}>
-                        <boxGeometry args={[0.85, 0.64, 0.89]} />
-                        <meshStandardMaterial
-                          color="#e2e8f0"
-                          transparent
-                          opacity={0.14}
-                          roughness={0.18}
-                          metalness={0.1}
-                          depthWrite={false}
-                        />
-                      </mesh>
-                    </group>
+                  </group>
+                ))}
+              </group>
+            }
+          >
+            <Suspense fallback={null}>
+              {lens !== 'thermal' ? (
+                <RealColdRoomStorage />
+              ) : (
+                <group>
+                  {[-1.38, 1.38].map((rx) => (
+                    <mesh key={rx} position={[rx, 1.1, -0.5]}>
+                      <boxGeometry args={[0.92, 2.1, 2.0]} />
+                      <meshStandardMaterial color={tempToColdHex(asset.temp + 1.5)} roughness={0.6} />
+                    </mesh>
                   ))}
                 </group>
-              ))}
-            </group>
-          ))}
+              )}
+            </Suspense>
+          </PropErrorBoundary>
 
           {/* Dual Ceiling Güntner-Style Industrial Evaporators with Drip Pan & Wire Fan Guards */}
           {[-1.12, 1.12].map((ex) => (
