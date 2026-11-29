@@ -275,32 +275,87 @@ export function ScrewCompressor({
         <BoltedFlange position={[0.59, 0, 0]} rotation={[0, 0, Math.PI / 2]} radius={0.2} thickness={0.045} boltCount={8} />
       </group>
 
-      {/* Brushed Stainless PLC Control Cabinet with Glowing Baked HMI + Status Beacon Tower */}
+      {/* Real 3D Brushed Stainless PLC Control Cabinet (recessed HMI + 3D E-Stop + 3D pilot lamps + louvers) */}
       <group position={[1.28, 1.0, 0.48]}>
+        {/* Main Stainless Enclosure Body */}
         <mesh castShadow receiveShadow>
           <boxGeometry args={[0.44, 1.28, 0.54]} />
           <meshStandardMaterial
-            color="#e2e8f0"
+            color="#c6d0da"
+            map={tex.steelMap}
+            bumpMap={tex.steelBump}
+            bumpScale={0.008}
+            metalness={0.8}
+            roughness={0.28}
+          />
+        </mesh>
+        {/* Dark Gasket Door Seam on Front (+X) */}
+        <mesh position={[0.222, 0, 0]}>
+          <boxGeometry args={[0.006, 1.2, 0.48]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.3} />
+        </mesh>
+        {/* Recessed Aluminum HMI Bezel & Glass Screen on Front (+X) */}
+        <mesh position={[0.226, 0.28, 0]}>
+          <boxGeometry args={[0.016, 0.34, 0.36]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.7} roughness={0.3} />
+        </mesh>
+        <mesh position={[0.235, 0.28, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <planeGeometry args={[0.31, 0.27]} />
+          <meshStandardMaterial
+            color="#061426"
             map={tex.plcMap}
             emissive="#ffffff"
             emissiveMap={tex.plcEmissive}
-            emissiveIntensity={1.65}
-            metalness={0.72}
-            roughness={0.28}
-            toneMapped={false}
+            emissiveIntensity={0.85}
+            roughness={0.14}
+            metalness={0.2}
           />
         </mesh>
+        {/* 3D Pilot Lamps */}
+        {[
+          [-0.12, '#22c55e'],
+          [-0.04, '#38bdf8'],
+          [0.04, '#f59e0b']
+        ].map(([lz, lcol], idx) => (
+          <mesh key={idx} position={[0.228, 0.01, lz as number]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.018, 0.018, 0.018, 12]} />
+            <meshStandardMaterial
+              color={lcol as string}
+              emissive={lcol as string}
+              emissiveIntensity={1.2}
+              toneMapped={false}
+            />
+          </mesh>
+        ))}
+        {/* 3D Red E-Stop Mushroom Button on Yellow Collar */}
+        <mesh position={[0.226, 0.01, 0.14]}>
+          <boxGeometry args={[0.012, 0.075, 0.075]} />
+          <meshStandardMaterial color="#eab308" roughness={0.35} metalness={0.2} />
+        </mesh>
+        <mesh position={[0.24, 0.01, 0.14]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.024, 0.02, 0.024, 14]} />
+          <meshStandardMaterial color="#dc2626" roughness={0.25} metalness={0.15} />
+        </mesh>
+        {/* 3D Cooling Louver Slats */}
+        {[-0.22, -0.28, -0.34, -0.4, -0.46].map((ly) => (
+          <mesh key={ly} position={[0.225, ly, 0.02]}>
+            <boxGeometry args={[0.012, 0.022, 0.34]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.4} />
+          </mesh>
+        ))}
+
+        {/* Status Beacon Tower */}
         <mesh position={[0, 0.74, 0]}>
-          <cylinderGeometry args={[0.025, 0.025, 0.24, 10]} />
+          <cylinderGeometry args={[0.024, 0.024, 0.24, 10]} />
           <meshStandardMaterial color="#1f2937" metalness={0.82} roughness={0.3} />
         </mesh>
         <mesh position={[0, 0.92, 0]}>
-          <cylinderGeometry args={[0.068, 0.068, 0.18, 16]} />
+          <cylinderGeometry args={[0.065, 0.065, 0.17, 16]} />
           <meshStandardMaterial
             ref={beaconMatRef}
             color={beaconColor}
             emissive={beaconColor}
-            emissiveIntensity={1.8}
+            emissiveIntensity={1.6}
             roughness={0.18}
             toneMapped={false}
           />
