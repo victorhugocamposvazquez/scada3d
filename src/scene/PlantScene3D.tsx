@@ -66,7 +66,10 @@ function CameraRig() {
       ref={controlsRef}
       makeDefault
       enableDamping
-      dampingFactor={0.07}
+      dampingFactor={0.08}
+      zoomSpeed={0.42}
+      rotateSpeed={0.7}
+      panSpeed={0.75}
       minDistance={3.6}
       maxDistance={36}
       maxPolarAngle={Math.PI / 2 - 0.03}
