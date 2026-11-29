@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
@@ -67,13 +67,32 @@ function CameraRig() {
       makeDefault
       enableDamping
       dampingFactor={0.07}
-      minDistance={3.8}
+      minDistance={3.6}
       maxDistance={36}
       maxPolarAngle={Math.PI / 2 - 0.03}
       onStart={() => {
         isTransitioning.current = false;
       }}
     />
+  );
+}
+
+function ProceduralHdriFallback({ cinemaNight }: { cinemaNight: boolean }) {
+  return (
+    <Environment resolution={256} frames={1} environmentIntensity={cinemaNight ? 0.85 : 1.0}>
+      <mesh scale={100}>
+        <sphereGeometry args={[1, 20, 12]} />
+        <meshBasicMaterial color={cinemaNight ? '#242c38' : '#cbd5e1'} side={THREE.BackSide} />
+      </mesh>
+      <Lightformer
+        form="rect"
+        intensity={2.8}
+        color="#f0f7ff"
+        scale={[24, 3, 1]}
+        position={[0, 14, 0]}
+        rotation={[Math.PI / 2, 0, 0]}
+      />
+    </Environment>
   );
 }
 
@@ -92,43 +111,35 @@ function ArchitecturalLighting({ nh3Ppm, cinemaNight }: { nh3Ppm: number; cinema
 
   return (
     <>
-      {/* Balanced architectural sky/ground bounce — prevents crushed black metals */}
       <hemisphereLight
-        args={[cinemaNight ? '#9db8d8' : '#f1f5f9', cinemaNight ? '#242c37' : '#64748b', cinemaNight ? 0.85 : 1.05]}
+        args={[cinemaNight ? '#9db4cc' : '#f1f5f9', cinemaNight ? '#232830' : '#64748b', cinemaNight ? 0.55 : 0.85]}
       />
 
-      {/* Primary Key Shadow Light (2048px PCF Soft Shadow Map with normalBias for zero artifacts) */}
+      {/* Tightly-fitted Primary Key Shadow Light (only machinery & plinths cast crisp local shadows!) */}
       <directionalLight
-        position={[12, 18, 11]}
-        intensity={cinemaNight ? 1.95 : 2.55}
-        color={cinemaNight ? '#e6f0ff' : '#fff8ee'}
+        position={[9, 17, 11]}
+        intensity={cinemaNight ? 1.55 : 2.1}
+        color={cinemaNight ? '#e8f1ff' : '#fff8ee'}
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-18}
-        shadow-camera-right={18}
-        shadow-camera-top={16}
-        shadow-camera-bottom={-16}
+        shadow-camera-left={-15}
+        shadow-camera-right={15}
+        shadow-camera-top={13}
+        shadow-camera-bottom={-13}
         shadow-camera-near={2}
-        shadow-camera-far={48}
+        shadow-camera-far={44}
         shadow-bias={-0.00015}
-        shadow-normalBias={0.04}
+        shadow-normalBias={0.05}
       />
 
-      {/* Soft Cool Architectural Fill Light from opposite side */}
+      {/* Subtle Cool Fill Light from opposite angle */}
       <directionalLight
-        position={[-14, 9, 8]}
-        intensity={cinemaNight ? 0.72 : 0.65}
-        color={cinemaNight ? '#a5c8f0' : '#dbeafe'}
+        position={[-12, 8, 9]}
+        intensity={cinemaNight ? 0.45 : 0.5}
+        color="#bcd4ee"
       />
 
-      {/* Subtle Warm Industrial Rim from rear-left */}
-      <directionalLight
-        position={[-10, 7, -12]}
-        intensity={cinemaNight ? 0.55 : 0.45}
-        color="#fcd9a8"
-      />
-
-      {/* Dedicated NH3 Emergency Strobe (strictly 0 when nominal, zero stray floor dots!) */}
+      {/* Dedicated NH3 Emergency Strobe (strictly 0 when nominal) */}
       <pointLight
         ref={alarmLightRef}
         position={[-7.5, 4.6, 2.0]}
@@ -160,88 +171,34 @@ function PlantWorld() {
       .reduce((acc, c) => acc + c.vfd / 140, 0)
   );
 
-  const bgColor = cinemaNight ? '#0f151f' : '#d2dae4';
+  const bgColor = cinemaNight ? '#0e131b' : '#d2dae4';
 
   return (
     <>
       <color attach="background" args={[bgColor]} />
-      <fog attach="fog" args={[bgColor, 26, 60]} />
+      <fog attach="fog" args={[bgColor, 26, 62]} />
 
-      {/* COMPLETE 360° INDUSTRIAL STUDIO HDRI DOME (Zero black-void metal reflections!) */}
-      <Environment resolution={512} frames={1} environmentIntensity={cinemaNight ? 0.92 : 1.0}>
-        {/* Full ambient enclosing warehouse dome so stainless steel reflects rich mid-tones instead of black */}
-        <mesh scale={100}>
-          <sphereGeometry args={[1, 24, 16]} />
-          <meshBasicMaterial
-            color={cinemaNight ? '#263244' : '#cbd5e1'}
-            side={THREE.BackSide}
-          />
-        </mesh>
-
-        {/* Warm industrial concrete ground bounce hemisphere */}
-        <Lightformer
-          form="rect"
-          intensity={cinemaNight ? 0.9 : 1.2}
-          color={cinemaNight ? '#374151' : '#94a3b8'}
-          scale={[60, 60, 1]}
-          position={[0, -12, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
+      {/* REAL PHOTOGRAPHIC CC0 INDUSTRIAL WAREHOUSE HDRI (local offline /hdri/industrial_warehouse.hdr!) */}
+      <Suspense fallback={<ProceduralHdriFallback cinemaNight={cinemaNight} />}>
+        <Environment
+          files="/hdri/industrial_warehouse.hdr"
+          environmentIntensity={cinemaNight ? 0.68 : 1.18}
         />
-
-        {/* Soft overhead High-Bay linear LED ceiling rows */}
-        {[-6, 0, 6].map((z) => (
-          <Lightformer
-            key={z}
-            form="rect"
-            intensity={cinemaNight ? 3.2 : 2.2}
-            color="#f0f7ff"
-            scale={[24, 1.8, 1]}
-            position={[0, 14, z]}
-            rotation={[Math.PI / 2, 0, 0]}
-          />
-        ))}
-
-        {/* Soft cool industrial window fill on back & right */}
-        <Lightformer
-          form="rect"
-          intensity={cinemaNight ? 1.5 : 2.6}
-          color="#93c5fd"
-          scale={[28, 6, 1]}
-          position={[0, 7, -18]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={cinemaNight ? 1.1 : 1.6}
-          color="#cbd5e1"
-          scale={[22, 8, 1]}
-          position={[20, 6, 4]}
-          rotation={[0, -Math.PI / 2, 0]}
-        />
-
-        {/* Subtle warm industrial sodium accent on engine-room side (gives brushed steel rich contrast) */}
-        <Lightformer
-          form="rect"
-          intensity={cinemaNight ? 1.4 : 0.8}
-          color="#fde68a"
-          scale={[12, 4, 1]}
-          position={[-18, 5, 8]}
-          rotation={[0, Math.PI / 2, 0]}
-        />
-      </Environment>
+      </Suspense>
 
       <ArchitecturalLighting nh3Ppm={nh3Ppm} cinemaNight={cinemaNight} />
       <IndustrialHall cinemaNight={cinemaNight} />
 
-      {/* Grounded Baked Contact Ambient Occlusion under all machinery plinths */}
+      {/* Grounded Soft Ambient Occlusion right underneath equipment plinths */}
       <ContactShadows
-        position={[0, 0.008, 0]}
-        opacity={cinemaNight ? 0.65 : 0.42}
-        scale={32}
-        blur={2.0}
-        far={5.5}
+        position={[0, 0.006, 0]}
+        opacity={cinemaNight ? 0.58 : 0.38}
+        scale={30}
+        blur={2.4}
+        far={4.2}
         resolution={512}
         frames={1}
-        color="#05080f"
+        color="#05070c"
       />
 
       {assets.map((asset) => {
@@ -317,15 +274,14 @@ function PlantWorld() {
 
       <CameraRig />
 
-      {/* Clean Subtle Cinema Bloom (only true emissive LEDs/HMIs/sight-glasses glow!) */}
       <EffectComposer multisampling={0}>
         <Bloom
           mipmapBlur
-          luminanceThreshold={1.32}
-          intensity={cinemaNight ? 0.4 : 0.18}
+          luminanceThreshold={1.35}
+          intensity={cinemaNight ? 0.36 : 0.16}
           radius={0.55}
         />
-        <Vignette eskil={false} offset={0.26} darkness={cinemaNight ? 0.34 : 0.16} />
+        <Vignette eskil={false} offset={0.28} darkness={cinemaNight ? 0.3 : 0.14} />
       </EffectComposer>
     </>
   );
@@ -344,7 +300,7 @@ export function PlantScene3D() {
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.06
+          toneMappingExposure: 1.04
         }}
       >
         <PlantWorld />

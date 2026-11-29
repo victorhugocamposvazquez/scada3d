@@ -27,7 +27,8 @@ function LoadedGlbMesh({
   config: GlbModelConfig;
   targetSize: [number, number, number];
 }) {
-  const { scene } = useGLTF(config.url);
+  // Enable Draco decoder support automatically for compressed Blender .glb exports!
+  const { scene } = useGLTF(config.url, true);
 
   const normalized = useMemo(() => {
     const clone = scene.clone(true);
@@ -37,12 +38,12 @@ function LoadedGlbMesh({
         m.castShadow = true;
         m.receiveShadow = true;
         if (m.material && (m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-          (m.material as THREE.MeshStandardMaterial).envMapIntensity = 1.25;
+          (m.material as THREE.MeshStandardMaterial).envMapIntensity = 1.15;
         }
       }
     });
 
-    // Auto-normalize uploaded CAD model bounding box to fit asset footprint on Y=0
+    // Auto-normalize uploaded Blender CAD model bounding box to sit cleanly on Y=0
     const box = new THREE.Box3().setFromObject(clone);
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
@@ -59,13 +60,16 @@ function LoadedGlbMesh({
       -box.min.y * autoScale + (config.offset?.[1] ?? 0),
       -center.z * autoScale + (config.offset?.[2] ?? 0)
     );
-    if (config.rotation) {
-      clone.rotation.set(config.rotation[0], config.rotation[1], config.rotation[2]);
-    }
     return clone;
-  }, [scene, config.scale, config.offset, config.rotation, targetSize]);
+  }, [scene, config.scale, config.offset, targetSize]);
 
-  return <primitive object={normalized} />;
+  const rotY = config.rotation?.[1] ?? 0;
+
+  return (
+    <group rotation={[config.rotation?.[0] ?? 0, rotY, config.rotation?.[2] ?? 0]}>
+      <primitive object={normalized} />
+    </group>
+  );
 }
 
 export function AssetModelLoader({

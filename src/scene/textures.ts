@@ -53,50 +53,50 @@ export function getIndustrialTextures(): IndustrialTextureSet {
   if (cachedTextures) return cachedTextures;
   const rnd = createPrng(2026);
 
-  // 1) INDUSTRIAL EPOXY CONCRETE FLOOR (Albedo + Roughness Variation + Bump)
+  // 1) INDUSTRIAL EPOXY CONCRETE FLOOR (Neutral charcoal troweled concrete + roughness variation + joints)
   const [fC, fG] = makeCanvas(512);
   const [fRC, fRG] = makeCanvas(512);
   const [fBC, fBG] = makeCanvas(512);
 
-  fG.fillStyle = '#3b424d';
+  fG.fillStyle = '#4a4f56';
   fG.fillRect(0, 0, 512, 512);
-  fRG.fillStyle = '#484848'; // satin-gloss baseline for epoxy reflections
+  fRG.fillStyle = '#888888'; // realistic satin-matte troweled epoxy concrete
   fRG.fillRect(0, 0, 512, 512);
   fBG.fillStyle = '#808080';
   fBG.fillRect(0, 0, 512, 512);
 
-  for (let i = 0; i < 280; i++) {
+  for (let i = 0; i < 320; i++) {
     const x = rnd() * 512;
     const y = rnd() * 512;
-    const r = 18 + rnd() * 68;
-    const v = Math.round(52 + rnd() * 34);
+    const r = 18 + rnd() * 72;
+    const v = Math.round(54 + rnd() * 44);
     const gr = fG.createRadialGradient(x, y, 2, x, y, r);
-    gr.addColorStop(0, `rgba(${v},${v + 4},${v + 10},0.22)`);
-    gr.addColorStop(1, `rgba(${v},${v + 4},${v + 10},0)`);
+    gr.addColorStop(0, `rgba(${v},${v + 2},${v + 3},0.28)`);
+    gr.addColorStop(1, `rgba(${v},${v + 2},${v + 3},0)`);
     fG.fillStyle = gr;
     fG.fillRect(x - r, y - r, r * 2, r * 2);
 
-    const rv = Math.round(45 + rnd() * 95);
+    const rv = Math.round(70 + rnd() * 125);
     const rgr = fRG.createRadialGradient(x, y, 2, x, y, r);
-    rgr.addColorStop(0, `rgba(${rv},${rv},${rv},0.35)`);
+    rgr.addColorStop(0, `rgba(${rv},${rv},${rv},0.42)`);
     rgr.addColorStop(1, `rgba(${rv},${rv},${rv},0)`);
     fRG.fillStyle = rgr;
     fRG.fillRect(x - r, y - r, r * 2, r * 2);
   }
 
-  for (let i = 0; i < 4500; i++) {
+  for (let i = 0; i < 5500; i++) {
     const x = rnd() * 512;
     const y = rnd() * 512;
-    const sz = 1 + rnd() * 2;
+    const sz = 1 + rnd() * 2.2;
     const light = rnd() > 0.5;
-    fG.fillStyle = light ? 'rgba(148,163,184,0.08)' : 'rgba(12,16,22,0.14)';
+    fG.fillStyle = light ? 'rgba(190,196,204,0.12)' : 'rgba(18,20,24,0.18)';
     fG.fillRect(x, y, sz, sz);
-    fBG.fillStyle = light ? 'rgba(175,175,175,0.22)' : 'rgba(95,95,95,0.22)';
+    fBG.fillStyle = light ? 'rgba(185,185,185,0.28)' : 'rgba(85,85,85,0.28)';
     fBG.fillRect(x, y, sz, sz);
   }
 
-  // Subtle forklift tire tracks
-  fG.strokeStyle = 'rgba(16,20,28,0.18)';
+  // Subtle forklift tire wear tracks
+  fG.strokeStyle = 'rgba(20,22,26,0.24)';
   fG.lineWidth = 10;
   fG.beginPath();
   fG.moveTo(0, 148);
@@ -105,7 +105,7 @@ export function getIndustrialTextures(): IndustrialTextureSet {
   fG.lineTo(512, 182);
   fG.stroke();
 
-  fRG.strokeStyle = 'rgba(165,165,165,0.35)';
+  fRG.strokeStyle = 'rgba(185,185,185,0.4)';
   fRG.lineWidth = 10;
   fRG.beginPath();
   fRG.moveTo(0, 148);
@@ -114,10 +114,10 @@ export function getIndustrialTextures(): IndustrialTextureSet {
   fRG.lineTo(512, 182);
   fRG.stroke();
 
-  // Expansion concrete slab joints (2x2 grid)
+  // Expansion concrete slab saw-cut joints (2x2 grid)
   [fG, fBG].forEach((ctx, idx) => {
-    ctx.strokeStyle = idx === 0 ? 'rgba(10,14,20,0.55)' : 'rgba(20,20,20,0.9)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = idx === 0 ? 'rgba(14,16,20,0.68)' : 'rgba(16,16,16,0.95)';
+    ctx.lineWidth = 3.5;
     ctx.strokeRect(1.5, 1.5, 509, 509);
     ctx.beginPath();
     ctx.moveTo(256, 0);
