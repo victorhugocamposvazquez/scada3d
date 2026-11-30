@@ -4,7 +4,7 @@ export type SubsystemKey = 'chambers' | 'compressors' | 'condensers' | 'vessels'
 
 export type AssetStatus = 'ok' | 'warn' | 'error';
 
-export type ViewMode = '3d' | '2d' | 'hybrid' | 'constructor';
+export type ViewMode = '3d' | '2d' | 'hybrid' | 'constructor' | 'optimization';
 
 export type UserRole = 'operator' | 'engineering';
 

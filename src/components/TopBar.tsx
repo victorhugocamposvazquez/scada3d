@@ -13,6 +13,7 @@ import {
   Menu,
   Search,
   Shield,
+  Sparkles,
   Wrench,
   Zap
 } from 'lucide-react';
@@ -56,6 +57,7 @@ export function TopBar() {
     { id: '3d', label: '3D Real', icon: Box },
     { id: '2d', label: 'SCADA 2D', icon: Layers },
     { id: 'hybrid', label: 'Híbrido', icon: Columns2 },
+    { id: 'optimization', label: 'Optimizador', icon: Sparkles },
     { id: 'constructor', label: 'Constructor', icon: Hammer }
   ];
   const modes = userRole === 'operator' ? allModes.filter((m) => m.id !== 'constructor') : allModes;
@@ -241,8 +243,8 @@ export function TopBar() {
           )}
         </button>
 
-        {/* Mobile Equipos / Panel Drawer Toggle (hidden in Constructor) */}
-        {viewMode !== 'constructor' && (
+        {/* Mobile Equipos / Panel Drawer Toggle (hidden in standalone Constructor / Optimizador) */}
+        {viewMode !== 'constructor' && viewMode !== 'optimization' && (
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(!mobileDrawerOpen)}

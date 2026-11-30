@@ -17,6 +17,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { MobileBottomSheet } from './components/MobileBottomSheet';
 import { TopBar } from './components/TopBar';
 import { CAMERA_PRESETS } from './data/defaultPlant';
+import { OptimizationWorkspace } from './optimization/OptimizationWorkspace';
 import { PlantScene3D } from './scene/PlantScene3D';
 import { usePlantStore } from './store/usePlantStore';
 import { Scada2DCanvas } from './synoptic/Scada2DCanvas';
@@ -116,6 +117,13 @@ export default function App() {
           {viewMode === 'constructor' && (
             <section className="relative w-full h-full min-w-0 min-h-0 overflow-hidden">
               <ConstructorWorkspace />
+            </section>
+          )}
+
+          {/* OPTIMIZATION SUBMODULE (GRADIOX TWO-BODY THERMAL & TARIFF ENGINE) */}
+          {viewMode === 'optimization' && (
+            <section className="relative w-full h-full min-w-0 min-h-0 overflow-hidden">
+              <OptimizationWorkspace />
             </section>
           )}
 
@@ -235,12 +243,12 @@ export default function App() {
           )}
         </div>
 
-        {/* Desktop Right Inspector / Mobile Non-Blocking 60vh Drawer (hidden in Constructor to avoid 4-panel clutter) */}
-        {viewMode !== 'constructor' && <InspectorPanel />}
+        {/* Desktop Right Inspector / Mobile Non-Blocking 60vh Drawer (hidden in Constructor & Optimizador) */}
+        {viewMode !== 'constructor' && viewMode !== 'optimization' && <InspectorPanel />}
       </main>
 
-      {/* Mobile Floating 2-Stage Bottom Sheet (hidden in Constructor so it doesn't cover editor controls) */}
-      {viewMode !== 'constructor' && <MobileBottomSheet />}
+      {/* Mobile Floating 2-Stage Bottom Sheet (hidden in Constructor & Optimizador) */}
+      {viewMode !== 'constructor' && viewMode !== 'optimization' && <MobileBottomSheet />}
 
       {/* ⌘K Command Palette */}
       <CommandPalette />
