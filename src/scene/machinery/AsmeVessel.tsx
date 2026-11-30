@@ -173,9 +173,60 @@ export function AsmeVessel({
     </group>
   );
 
+  const isPlateHx = asset.catalogPreset === 'plate_hx';
+
+  const plateHxAssembly = (
+    <group>
+      {/* Heavy Steel Mounting Base */}
+      <mesh position={[0, 0.12, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.65, 0.24, 2.2]} />
+        <meshStandardMaterial color="#334155" metalness={0.84} roughness={0.32} />
+      </mesh>
+      {/* Front & Back Heavy Clamping Frame Plates (Industrial Blue) */}
+      {[-0.65, 0.65].map((fz) => (
+        <mesh key={fz} position={[0, 1.15, fz]} castShadow>
+          <boxGeometry args={[1.15, 1.85, 0.16]} />
+          <meshStandardMaterial color="#1d4ed8" metalness={0.55} roughness={0.3} />
+        </mesh>
+      ))}
+      {/* Corrugated Stainless Plate Pack */}
+      {Array.from({ length: 14 }).map((_, i) => (
+        <mesh key={i} position={[0, 1.15, -0.52 + i * 0.08]} castShadow>
+          <boxGeometry args={[1.04, 1.72, 0.035]} />
+          <meshStandardMaterial color="#dce6f0" metalness={0.92} roughness={0.2} />
+        </mesh>
+      ))}
+      {/* Tie-Bolt Threaded Rods */}
+      {[
+        [-0.5, 0.5],
+        [0.5, 0.5],
+        [-0.5, 1.8],
+        [0.5, 1.8]
+      ].map(([bx, by], i) => (
+        <mesh key={i} position={[bx, by, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.032, 0.032, 1.7, 10]} />
+          <meshStandardMaterial color="#94a3b8" metalness={0.9} roughness={0.22} />
+        </mesh>
+      ))}
+      {/* 4 Flanged Cascade Ports (NH3 & CO2) */}
+      {[
+        [-0.28, 1.62, 0.82],
+        [0.28, 1.62, 0.82],
+        [-0.28, 0.68, 0.82],
+        [0.28, 0.68, 0.82]
+      ].map(([px, py, pz], i) => (
+        <mesh key={i} position={[px, py, pz]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.085, 0.085, 0.24, 16]} />
+          <meshStandardMaterial color={i < 2 ? '#e2e8f0' : '#38bdf8'} metalness={0.86} roughness={0.22} />
+        </mesh>
+      ))}
+    </group>
+  );
+
   return (
     <group
       position={asset.pos}
+      rotation={[0, asset.rotationY ?? 0, 0]}
       onClick={(e) => {
         e.stopPropagation();
         onSelect();
@@ -196,7 +247,11 @@ export function AsmeVessel({
           <meshStandardMaterial color={ringColor} emissive={ringColor} emissiveIntensity={1.8} toneMapped={false} />
         </mesh>
       )}
-      <AssetModelLoader config={glbConfig} targetSize={asset.size} fallback={proceduralAssembly} />
+      {isPlateHx ? (
+        plateHxAssembly
+      ) : (
+        <AssetModelLoader config={glbConfig} targetSize={asset.size} fallback={proceduralAssembly} />
+      )}
     </group>
   );
 }

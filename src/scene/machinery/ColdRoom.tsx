@@ -166,6 +166,7 @@ export function ColdRoom({
   return (
     <group
       position={asset.pos}
+      rotation={[0, asset.rotationY ?? 0, 0]}
       onClick={(e) => {
         e.stopPropagation();
         onSelect();

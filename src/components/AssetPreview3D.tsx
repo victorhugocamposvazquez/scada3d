@@ -13,7 +13,10 @@ import type {
   VesselAsset
 } from '../types/scada';
 
-function buildPreviewAsset(kind: AssetType): CompressorAsset | VesselAsset | CondenserAsset | ChamberAsset {
+function buildPreviewAsset(
+  kind: AssetType,
+  catalogPreset?: string
+): CompressorAsset | VesselAsset | CondenserAsset | ChamberAsset {
   const base = {
     id: 'PREVIEW',
     tag: 'PREVIEW',
@@ -21,6 +24,7 @@ function buildPreviewAsset(kind: AssetType): CompressorAsset | VesselAsset | Con
     zone: 'Preview',
     status: 'ok' as const,
     pos: [0, 0, 0] as [number, number, number],
+    catalogPreset,
     history: [0]
   };
   if (kind === 'compressor') {
@@ -105,12 +109,14 @@ function buildPreviewAsset(kind: AssetType): CompressorAsset | VesselAsset | Con
 
 export function AssetPreview3D({
   kind,
+  catalogPreset,
   heightClass = 'h-48'
 }: {
   kind: AssetType;
+  catalogPreset?: string;
   heightClass?: string;
 }) {
-  const asset = useMemo(() => buildPreviewAsset(kind), [kind]);
+  const asset = useMemo(() => buildPreviewAsset(kind, catalogPreset), [kind, catalogPreset]);
   const camPos: [number, number, number] =
     kind === 'tunnel'
       ? [11.2, 5.8, 12.2]

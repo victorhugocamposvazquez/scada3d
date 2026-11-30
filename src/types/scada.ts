@@ -24,6 +24,8 @@ export interface BaseAsset {
   status: AssetStatus;
   pos: [number, number, number];
   size: [number, number, number];
+  rotationY?: number;
+  catalogPreset?: string;
   history: number[];
 }
 

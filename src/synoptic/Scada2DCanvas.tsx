@@ -942,7 +942,197 @@ export function Scada2DCanvas() {
           ctx.stroke();
         }
 
-        // Top Thermodynamic Cycle Stage Ribbon
+        const activeProj = state.projects.find((p) => p.id === state.activeProjectId);
+        const DEMO_REQUIRED = [
+          'COMP-01',
+          'COMP-02',
+          'COMP-03',
+          'SEP-01',
+          'REC-01',
+          'COND-01',
+          'COND-02',
+          'CAM-01',
+          'CAM-02',
+          'TUN-01'
+        ];
+        const useStaticDemoLayout =
+          Boolean(activeProj?.isDemo) &&
+          DEMO_REQUIRED.every((id) => Boolean(assetMap[id])) &&
+          state.assets.length === DEMO_REQUIRED.length &&
+          state.customPipes.length === 0;
+
+        if (!useStaticDemoLayout) {
+          // DYNAMIC 2.5D SCADA SYNOPTIC FOR CONSTRUCTOR / CUSTOM PLANTS
+          ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.9)' : 'rgba(15, 23, 38, 0.88)';
+          ctx.beginPath();
+          ctx.roundRect(36, 18, WORLD_W - 72, 34, 9);
+          ctx.fill();
+          ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(56, 189, 248, 0.25)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(46, 26, 4, 18);
+          ctx.fillStyle = isLight ? '#0f172a' : '#f1f5f9';
+          ctx.font = '700 12px Inter, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(
+            `SINÓPTICO DINÁMICO · ${(activeProj?.name ?? 'INSTALACIÓN').toUpperCase()} (${activeProj?.systemType ?? 'FRÍO INDUSTRIAL'})`,
+            58,
+            39
+          );
+
+          ctx.fillStyle = isLight ? '#0284c7' : '#38bdf8';
+          ctx.font = '700 11px ui-monospace, monospace';
+          ctx.textAlign = 'right';
+          ctx.fillText(
+            `${state.assets.length} EQ · ${state.customPipes.length} TUB · ${state.totalKw.toFixed(0)} kW · COP ${state.cop.toFixed(2)}`,
+            WORLD_W - 50,
+            39
+          );
+
+          if (state.assets.length === 0) {
+            ctx.fillStyle = isLight ? 'rgba(255,255,255,0.85)' : 'rgba(15, 23, 38, 0.85)';
+            ctx.beginPath();
+            ctx.roundRect(WORLD_W / 2 - 260, WORLD_H / 2 - 70, 520, 140, 14);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+            ctx.setLineDash([6, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = isLight ? '#0f172a' : '#f8fafc';
+            ctx.font = '700 18px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Instalación sin equipos todavía', WORLD_W / 2, WORLD_H / 2 - 12);
+            ctx.fillStyle = isLight ? '#475569' : '#94a3b8';
+            ctx.font = '500 13px Inter, sans-serif';
+            ctx.fillText(
+              'Abre la pestaña Constructor para añadir equipos y conectar tuberías.',
+              WORLD_W / 2,
+              WORLD_H / 2 + 18
+            );
+            ctx.restore();
+            hitBoxesRef.current = [];
+            rafId = requestAnimationFrame(render);
+            return;
+          }
+
+          // Map Constructor world coordinates [-14..14, -10..10] into 2D SCADA canvas
+          const boxById: Record<string, { x: number; y: number; w: number; h: number; cx: number; cy: number }> = {};
+          state.assets.forEach((a) => {
+            const dims =
+              a.type === 'compressor'
+                ? { w: 224, h: 112 }
+                : a.type === 'vessel'
+                  ? { w: 94, h: 210 }
+                  : a.type === 'condenser'
+                    ? { w: 224, h: 114 }
+                    : a.type === 'tunnel'
+                      ? { w: 230, h: 175 }
+                      : { w: 170, h: 175 };
+            const nx = (a.pos[0] + 14) / 28;
+            const nz = (a.pos[2] + 10) / 20;
+            const cx = Math.max(dims.w / 2 + 36, Math.min(WORLD_W - dims.w / 2 - 36, 60 + nx * (WORLD_W - 120)));
+            const cy = Math.max(dims.h / 2 + 78, Math.min(WORLD_H - dims.h / 2 - 36, 90 + nz * (WORLD_H - 140)));
+            boxById[a.id] = {
+              x: cx - dims.w / 2,
+              y: cy - dims.h / 2,
+              w: dims.w,
+              h: dims.h,
+              cx,
+              cy
+            };
+          });
+
+          const selId = state.selectedId;
+          const showF = state.pidShowFlow;
+          const pipePalette: Record<string, { base: string; hi: string; label: string; col: string }> = {
+            hot: {
+              base: isa101 ? '#64748b' : '#b91c1c',
+              hi: isa101 ? '#cbd5e1' : '#fca5a5',
+              label: 'DESCARGA',
+              col: '#f87171'
+            },
+            liquid: {
+              base: isa101 ? '#64748b' : '#b45309',
+              hi: isa101 ? '#cbd5e1' : '#fde68a',
+              label: 'LÍQUIDO',
+              col: '#fbbf24'
+            },
+            cold: {
+              base: isa101 ? '#475569' : '#0284c7',
+              hi: isa101 ? '#94a3b8' : '#7dd3fc',
+              label: 'FRÍO',
+              col: '#38bdf8'
+            },
+            suction: {
+              base: isa101 ? '#334155' : '#1e40af',
+              hi: isa101 ? '#94a3b8' : '#93c5fd',
+              label: 'ASPIRACIÓN',
+              col: '#60a5fa'
+            }
+          };
+
+          // Draw dynamic pipes with Circuit Trace & live animated flow
+          state.customPipes.forEach((cp, idx) => {
+            const b1 = boxById[cp.fromId];
+            const b2 = boxById[cp.toId];
+            if (!b1 || !b2) return;
+            const pal = pipePalette[cp.kind] ?? pipePalette.suction;
+            const trace: 'normal' | 'highlight' | 'dim' = !selId
+              ? 'normal'
+              : selId === cp.fromId || selId === cp.toId
+                ? 'highlight'
+                : 'dim';
+            const mx = (b1.cx + b2.cx) / 2 + ((idx % 3) - 1) * 18;
+            drawPipe(
+              [
+                [b1.cx, b1.cy],
+                [mx, b1.cy],
+                [mx, b2.cy],
+                [b2.cx, b2.cy]
+              ],
+              pal.base,
+              pal.hi,
+              8,
+              1.15,
+              t,
+              showF,
+              lod,
+              trace,
+              { fluid: pal.label, metric: `${cp.fromId}→${cp.toId}`, color: pal.col }
+            );
+          });
+
+          // Draw every plant asset with 2.5D SCADA graphics + live hitboxes
+          const dynHits: HitBox[] = [];
+          state.assets.forEach((a) => {
+            const b = boxById[a.id];
+            if (!b) return;
+            const isSel = state.selectedId === a.id;
+            const isHov = hoverIdRef.current === a.id;
+            if (a.type === 'compressor') {
+              drawCompressor25D(b.x, b.y, b.w, b.h, a, isSel, isHov, t, layer, lod);
+              dynHits.push({ id: a.id, x: b.x - 6, y: b.y - 24, w: b.w + 12, h: b.h + 34 });
+            } else if (a.type === 'vessel') {
+              drawVessel25D(b.x, b.y, b.w, b.h, a, isSel, isHov, t, layer, lod);
+              dynHits.push({ id: a.id, x: b.x, y: b.y, w: b.w, h: b.h });
+            } else if (a.type === 'condenser') {
+              drawCondenser25D(b.x, b.y, b.w, b.h, a, isSel, isHov, t, layer, lod);
+              dynHits.push({ id: a.id, x: b.x, y: b.y, w: b.w, h: b.h });
+            } else {
+              drawChamber25D(b.x, b.y, b.w, b.h, a, isSel, isHov, t, layer, lod);
+              dynHits.push({ id: a.id, x: b.x, y: b.y, w: b.w, h: b.h });
+            }
+          });
+
+          ctx.restore();
+          hitBoxesRef.current = dynHits;
+          rafId = requestAnimationFrame(render);
+          return;
+        }
+
+        // Top Thermodynamic Cycle Stage Ribbon (Demo Layout)
         const stages = [
           { x: 42, w: 396, txt: '1 · COMPRESIÓN MECÁNICA', col: '#3b82f6' },
           { x: 472, w: 312, txt: '2 · SEPARACIÓN Y BOMBEO', col: '#06b6d4' },

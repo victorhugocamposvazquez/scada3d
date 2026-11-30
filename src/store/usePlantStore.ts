@@ -108,15 +108,18 @@ interface PlantStoreState {
   setGlbOverride: (assetId: string, config: GlbModelConfig | null) => void;
 
   // Constructor (2D <-> 3D Plant Builder)
-  addAsset: (kind: AssetType, pos?: [number, number, number]) => string;
+  addAsset: (kind: AssetType, pos?: [number, number, number], preset?: string) => string;
   updateAssetLayout: (
     id: string,
     patch: {
       name?: string;
       zone?: string;
       pos?: [number, number, number];
+      size?: [number, number, number];
+      rotationY?: number;
       model?: string;
       refrigerant?: string;
+      setpoint?: number;
     }
   ) => void;
   removeAsset: (id: string) => void;
@@ -500,13 +503,13 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
       return { glbOverrides: next };
     }),
 
-  addAsset: (kind, pos) => {
+  addAsset: (kind, pos, preset) => {
     const state = get();
     const prefixMap: Record<AssetType, string> = {
-      compressor: 'COMP',
-      vessel: 'SEP',
-      condenser: 'COND',
-      chamber: 'CAM',
+      compressor: preset === 'glycol_skid' ? 'GLI' : 'COMP',
+      vessel: preset === 'plate_hx' ? 'HX' : 'SEP',
+      condenser: preset === 'gas_cooler_co2' ? 'GC' : 'COND',
+      chamber: preset === 'loading_dock' ? 'MUE' : 'CAM',
       tunnel: 'TUN'
     };
     const prefix = prefixMap[kind];
@@ -524,67 +527,76 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
 
     let created: PlantAsset;
     if (kind === 'compressor') {
+      const isGlycol = preset === 'glycol_skid';
       created = {
         id,
         tag: id,
-        name: `Compresor Tornillo ${id}`,
+        name: isGlycol ? `Skid Glicol ${id}` : `Compresor Tornillo ${id}`,
         zone: 'Sala de Máquinas',
         subsystem: 'compressors',
         type: 'compressor',
-        model: 'Mycom N200VLD',
-        refrigerant: 'NH₃ (R-717)',
+        catalogPreset: preset,
+        model: isGlycol ? 'Central Glicol Doble Bomba' : 'Mycom N200VLD',
+        refrigerant: isGlycol ? 'Propilenglicol 35%' : 'NH₃ (R-717)',
         status: 'ok',
         pos: defaultPos,
-        size: [3.4, 1.8, 1.8],
+        size: isGlycol ? [3.0, 1.6, 1.6] : [3.4, 1.8, 1.8],
+        rotationY: 0,
         history: [62, 63, 62, 64, 63, 64, 65, 64, 63, 64, 64, 64],
         running: true,
-        vfd: 64,
-        powerKw: 68,
-        suctionBar: 1.85,
-        dischargeBar: 11.4,
-        dischargeTemp: 74,
-        oilTemp: 49,
+        vfd: isGlycol ? 70 : 64,
+        powerKw: isGlycol ? 22 : 68,
+        suctionBar: isGlycol ? 2.4 : 1.85,
+        dischargeBar: isGlycol ? 4.2 : 11.4,
+        dischargeTemp: isGlycol ? -6 : 74,
+        oilTemp: isGlycol ? 32 : 49,
         hours: 120
       };
     } else if (kind === 'vessel') {
+      const isHx = preset === 'plate_hx';
       created = {
         id,
         tag: id,
-        name: `Separador / Recipiente ${id}`,
+        name: isHx ? `Intercambiador Placas ${id}` : `Separador / Recipiente ${id}`,
         zone: 'Sala de Máquinas',
         subsystem: 'vessels',
         type: 'vessel',
-        model: 'ASME VIII Div.1',
-        refrigerant: 'NH₃ (R-717)',
+        catalogPreset: preset,
+        model: isHx ? 'Alfa Laval Cascada NH₃/CO₂' : 'ASME VIII Div.1',
+        refrigerant: isHx ? 'NH₃ / CO₂ Cascada' : 'NH₃ (R-717)',
         status: 'ok',
         pos: defaultPos,
-        size: [2.2, 2.2, 3.8],
+        size: isHx ? [1.8, 2.0, 2.2] : [2.2, 2.2, 3.8],
+        rotationY: 0,
         history: [56, 56, 57, 56, 56, 57, 56, 56, 56, 56, 56, 56],
-        levelPct: 56,
-        pressureBar: 1.85,
-        temp: -18.5,
+        levelPct: isHx ? 72 : 56,
+        pressureBar: isHx ? 28.4 : 1.85,
+        temp: isHx ? -8.5 : -18.5,
         pumpRunning: true
       };
     } else if (kind === 'condenser') {
+      const isGc = preset === 'gas_cooler_co2';
       created = {
         id,
         tag: id,
-        name: `Condensador Evaporativo ${id}`,
+        name: isGc ? `Gas Cooler CO₂ ${id}` : `Condensador Evaporativo ${id}`,
         zone: 'Cubierta Condensadores',
         subsystem: 'condensers',
         type: 'condenser',
-        model: 'BAC VXC-480',
-        refrigerant: 'NH₃ (R-717)',
+        catalogPreset: preset,
+        model: isGc ? 'Güntner V-Shape CO₂ 120bar' : 'BAC VXC-480',
+        refrigerant: isGc ? 'CO₂ (R-744)' : 'NH₃ (R-717)',
         status: 'ok',
         pos: defaultPos,
-        size: [3.8, 3.1, 2.5],
+        size: [3.8, 2.8, 2.5],
+        rotationY: 0,
         history: [29.8, 29.9, 30.0, 29.8, 29.9, 30.1, 30.0, 29.9, 30.0, 30.0, 29.9, 30.0],
         running: true,
         fanVfd: 72,
-        outletTemp: 30.0,
-        approachK: 4.5,
-        foulingPct: 8,
-        sprayPumpOn: true
+        outletTemp: isGc ? 32.5 : 30.0,
+        approachK: isGc ? 3.2 : 4.5,
+        foulingPct: 6,
+        sprayPumpOn: !isGc
       };
     } else if (kind === 'tunnel') {
       created = {
@@ -594,11 +606,13 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
         zone: 'Zona Cámaras',
         subsystem: 'chambers',
         type: 'tunnel',
+        catalogPreset: preset,
         model: 'Blast Freezer -38°C',
         refrigerant: 'CO₂ / NH₃',
         status: 'ok',
         pos: defaultPos,
         size: [10.4, 3.2, 3.4],
+        rotationY: 0,
         history: [-38.0, -37.9, -38.1, -38.0, -37.8, -38.0, -38.1, -38.0, -37.9, -38.0, -38.0, -38.0],
         temp: -38.0,
         setpoint: -38.0,
@@ -608,22 +622,31 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
         evapFansPct: 95
       };
     } else {
+      const isChiller = preset === 'chiller_room';
+      const isDock = preset === 'loading_dock';
+      const sp = isDock ? 4.0 : isChiller ? 2.0 : -22.0;
       created = {
         id,
         tag: id,
-        name: `Cámara Frigorífica ${id}`,
+        name: isDock
+          ? `Muelle / Antecámara ${id}`
+          : isChiller
+            ? `Cámara Conservación ${id}`
+            : `Cámara Congelado ${id}`,
         zone: 'Zona Cámaras',
         subsystem: 'chambers',
         type: 'chamber',
-        model: 'Panel PIR 180mm',
-        refrigerant: 'NH₃ Bombeado',
+        catalogPreset: preset,
+        model: isDock ? 'Muelle Isotermo +4°C' : isChiller ? 'Panel PIR 100mm' : 'Panel PIR 180mm',
+        refrigerant: isDock || isChiller ? 'Glicol / CO₂ MT' : 'NH₃ Bombeado',
         status: 'ok',
         pos: defaultPos,
-        size: [4.8, 3.1, 4.4],
-        history: [-21.5, -21.6, -21.4, -21.5, -21.6, -21.5, -21.4, -21.5, -21.6, -21.5, -21.5, -21.5],
-        temp: -21.5,
-        setpoint: -22.0,
-        humidity: 86,
+        size: isDock ? [6.0, 3.1, 3.6] : [4.8, 3.1, 4.4],
+        rotationY: 0,
+        history: Array(12).fill(sp),
+        temp: sp,
+        setpoint: sp,
+        humidity: isChiller || isDock ? 72 : 86,
         doorOpen: false,
         defrost: false,
         evapFansPct: 85
@@ -649,7 +672,14 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
 
   updateAssetLayout: (id, patch) =>
     set((s) => {
-      const nextAssets = s.assets.map((a) => (a.id === id ? { ...a, ...patch } : a));
+      const nextAssets = s.assets.map((a) => {
+        if (a.id !== id) return a;
+        const { setpoint, ...rest } = patch;
+        if (setpoint !== undefined && (a.type === 'chamber' || a.type === 'tunnel')) {
+          return { ...a, ...rest, setpoint, temp: setpoint };
+        }
+        return { ...a, ...rest };
+      });
       const nextProjects = s.projects.map((p) =>
         p.id === s.activeProjectId
           ? { ...p, assets: nextAssets, updatedAt: new Date().toISOString() }

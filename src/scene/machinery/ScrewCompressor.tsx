@@ -364,9 +364,45 @@ export function ScrewCompressor({
     </group>
   );
 
+  const isGlycolSkid = asset.catalogPreset === 'glycol_skid';
+
+  const glycolSkidAssembly = (
+    <group>
+      {/* Heavy Galvanized Skid Frame */}
+      <mesh position={[0, 0.08, 0]} castShadow receiveShadow>
+        <boxGeometry args={[2.9, 0.16, 1.5]} />
+        <meshStandardMaterial color="#334155" metalness={0.82} roughness={0.34} />
+      </mesh>
+      {/* Insulated Horizontal Glycol Buffer Tank */}
+      <mesh position={[-0.25, 0.92, -0.25]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.42, 0.42, 1.95, 24]} />
+        <meshStandardMaterial color="#0284c7" metalness={0.55} roughness={0.28} />
+      </mesh>
+      {/* Twin Centrifugal Glycol Circulation Pumps */}
+      {[-0.55, 0.45].map((px) => (
+        <group key={px} position={[px, 0.42, 0.36]}>
+          <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.2, 0.2, 0.56, 18]} />
+            <meshStandardMaterial color="#0e7490" metalness={0.62} roughness={0.3} />
+          </mesh>
+          <mesh position={[0.34, 0, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.24, 0.24, 0.14, 18]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.24} />
+          </mesh>
+        </group>
+      ))}
+      {/* Stainless Control Cabinet */}
+      <mesh position={[1.15, 0.9, 0]} castShadow>
+        <boxGeometry args={[0.42, 1.35, 0.85]} />
+        <meshStandardMaterial color="#d8e2ec" metalness={0.86} roughness={0.22} />
+      </mesh>
+    </group>
+  );
+
   return (
     <group
       position={asset.pos}
+      rotation={[0, asset.rotationY ?? 0, 0]}
       onClick={(e) => {
         e.stopPropagation();
         onSelect();
@@ -416,7 +452,11 @@ export function ScrewCompressor({
         />
       </mesh>
       <group position={[0, 0.13, 0]}>
-        <AssetModelLoader config={glbConfig} targetSize={asset.size} fallback={proceduralAssembly} />
+        {isGlycolSkid ? (
+          glycolSkidAssembly
+        ) : (
+          <AssetModelLoader config={glbConfig} targetSize={asset.size} fallback={proceduralAssembly} />
+        )}
       </group>
 
       {/* NH3 Leak Animated Volumetric Plume on COMP-01 */}

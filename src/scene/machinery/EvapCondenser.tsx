@@ -219,9 +219,76 @@ export function EvapCondenser({
     </group>
   );
 
+  const isGasCooler = asset.catalogPreset === 'gas_cooler_co2';
+
+  const gasCoolerAssembly = (
+    <group>
+      {/* Galvanized Steel Skid Legs */}
+      {[-sx / 2 + 0.25, sx / 2 - 0.25].map((lx) =>
+        [-sz / 2 + 0.2, sz / 2 - 0.2].map((lz) => (
+          <mesh key={`${lx}-${lz}`} position={[lx, 0.45, lz]} castShadow>
+            <boxGeometry args={[0.14, 0.9, 0.14]} />
+            <meshStandardMaterial color="#475569" metalness={0.86} roughness={0.28} />
+          </mesh>
+        ))
+      )}
+      {/* Lower Deck & Upper Fan Frame */}
+      <mesh position={[0, 0.92, 0]} castShadow receiveShadow>
+        <boxGeometry args={[sx, 0.1, sz]} />
+        <meshStandardMaterial color="#334155" metalness={0.84} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 2.22, 0]} castShadow>
+        <boxGeometry args={[sx, 0.14, sz]} />
+        <meshStandardMaterial color="#cbd5e1" metalness={0.86} roughness={0.24} />
+      </mesh>
+      {/* V-Bank Micro-Channel Fin Coils (Left & Right slanted banks) */}
+      <mesh position={[0, 1.56, -sz * 0.24]} rotation={[0.38, 0, 0]} castShadow>
+        <boxGeometry args={[sx - 0.2, 1.38, 0.14]} />
+        <meshStandardMaterial color="#94a3b8" map={tex.steelMap} metalness={0.88} roughness={0.26} />
+      </mesh>
+      <mesh position={[0, 1.56, sz * 0.24]} rotation={[-0.38, 0, 0]} castShadow>
+        <boxGeometry args={[sx - 0.2, 1.38, 0.14]} />
+        <meshStandardMaterial color="#94a3b8" map={tex.steelMap} metalness={0.88} roughness={0.26} />
+      </mesh>
+      {/* High-Pressure Stainless CO2 Headers */}
+      {[-0.2, 0.2].map((hz) => (
+        <mesh key={hz} position={[-sx / 2 - 0.1, 1.45, hz]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.06, 0.06, 0.42, 14]} />
+          <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.18} />
+        </mesh>
+      ))}
+      {/* Twin Low-Profile EC Axial Fan Rings */}
+      {[-0.92, 0.92].map((ox, idx) => (
+        <group key={ox} position={[ox, 2.42, 0]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.72, 0.76, 0.28, 26]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.82} roughness={0.3} />
+          </mesh>
+          <mesh position={[0, 0.04, 0]}>
+            <cylinderGeometry args={[0.66, 0.66, 0.24, 22]} />
+            <meshStandardMaterial color="#0b0f17" roughness={0.85} />
+          </mesh>
+          <group ref={idx === 0 ? fan1Ref : fan2Ref} position={[0, 0.12, 0]}>
+            <mesh>
+              <cylinderGeometry args={[0.14, 0.14, 0.1, 16]} />
+              <meshStandardMaterial color="#94a3b8" metalness={0.9} roughness={0.22} />
+            </mesh>
+            {[0, 1, 2, 3, 4].map((b) => (
+              <mesh key={b} rotation={[0.24, b * ((Math.PI * 2) / 5), 0]}>
+                <boxGeometry args={[1.18, 0.024, 0.14]} />
+                <meshStandardMaterial color="#64748b" metalness={0.8} roughness={0.26} />
+              </mesh>
+            ))}
+          </group>
+        </group>
+      ))}
+    </group>
+  );
+
   return (
     <group
       position={asset.pos}
+      rotation={[0, asset.rotationY ?? 0, 0]}
       onClick={(e) => {
         e.stopPropagation();
         onSelect();
@@ -248,7 +315,11 @@ export function EvapCondenser({
           />
         </mesh>
       )}
-      <AssetModelLoader config={glbConfig} targetSize={asset.size} fallback={proceduralAssembly} />
+      {isGasCooler ? (
+        gasCoolerAssembly
+      ) : (
+        <AssetModelLoader config={glbConfig} targetSize={asset.size} fallback={proceduralAssembly} />
+      )}
     </group>
   );
 }
