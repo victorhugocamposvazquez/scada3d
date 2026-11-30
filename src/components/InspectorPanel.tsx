@@ -36,6 +36,7 @@ import {
   getDefaultPlcBinding,
   saturationTempC
 } from '../utils/refrigerationMath';
+import { DEFAULT_TARIFF, proposeChamberOptimization } from '../optimization/thermalEngine';
 import { SparklineChart } from './SparklineChart';
 
 const SUBSYSTEM_META: {
@@ -890,28 +891,52 @@ export function InspectorPanel() {
         </div>
       )}
 
-      {/* TAB 3: AI ENERGY OPTIMIZER */}
-      {activeTab === 'ai' && (
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
-          <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" />
-                Copiloto Termodinámico IA
-              </span>
-              <span className="font-mono text-xs font-bold text-emerald-200">COP {cop.toFixed(2)}</span>
+      {/* TAB 3: REAL THERMAL & TARIFF OPTIMIZER SUMMARY */}
+      {activeTab === 'ai' && (() => {
+        const chambers = assets.filter(
+          (a): a is ChamberAsset => a.type === 'chamber' || a.type === 'tunnel'
+        );
+        const proposals = chambers.map((ch) => proposeChamberOptimization(ch, DEFAULT_TARIFF));
+        const yearEur = proposals.reduce((s, p) => s + p.eurosYearSaved, 0);
+        const dayBefore = proposals.reduce((s, p) => s + p.current.eurosDay, 0);
+        const daySaved = proposals.reduce((s, p) => s + p.eurosDaySaved, 0);
+        const pct = dayBefore > 0 ? (daySaved / dayBefore) * 100 : 0;
+
+        return (
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+            <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Optimizador Térmico (Gradiox)
+                </span>
+                <span className="font-mono text-xs font-bold text-emerald-200">COP {cop.toFixed(2)}</span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                Modelo físico real de 2 cuerpos (aire + género) con tarifa Punta/Llana/Valle sobre{' '}
+                <strong className="text-white">{chambers.length}</strong> cámaras/túneles. Ahorro simulado (tarifa de partida):{' '}
+                <strong className="text-emerald-300 font-mono">
+                  {pct.toFixed(1)}% (~{yearEur.toFixed(0)} €/año)
+                </strong>
+                .
+              </p>
+              <div className="flex flex-col gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => usePlantStore.getState().setViewMode('optimization')}
+                  className="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
+                >
+                  Abrir Módulo Optimizador (Niveles 0–4) →
+                </button>
+                <button
+                  type="button"
+                  onClick={applyAiOptimization}
+                  className="w-full py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-medium"
+                >
+                  Equilibrar VFD nominal de compresores
+                </button>
+              </div>
             </div>
-            <p className="text-[11px] text-slate-300 mt-1.5 leading-relaxed">
-              Ajuste continuo de presión de condensación flotante y reparto de carga VFD entre COMP-01 y COMP-02. Ahorro estimado: <strong className="text-white">11.4 % (~4 280 €/mes)</strong>.
-            </p>
-            <button
-              type="button"
-              onClick={applyAiOptimization}
-              className="mt-2.5 w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold"
-            >
-              Aplicar consigna óptima IA
-            </button>
-          </div>
 
           <div className="rounded-xl bg-slate-900/75 border border-slate-700/50 p-3">
             <div className="text-[11px] text-slate-300 mb-1">COP Global de Planta</div>
@@ -926,7 +951,8 @@ export function InspectorPanel() {
             <SparklineChart data={kwHistory} color="#38bdf8" height={52} unit=" kW" />
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 4: ISA-18.2 ALARM LOG */}
       {activeTab === 'alarms' && (
