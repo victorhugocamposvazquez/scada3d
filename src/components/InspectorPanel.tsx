@@ -186,13 +186,13 @@ export function InspectorPanel() {
       {activeTab === 'plant' && (
         <div className="flex-1 overflow-y-auto p-3 space-y-3">
           {/* Category Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
                 ['all', 'Todos'],
                 ['chambers', 'Cámaras'],
                 ['compressors', 'Compresores'],
-                ['condensers', 'Condens.'],
+                ['condensers', 'Condensadores'],
                 ['vessels', 'Recipientes']
               ] as const
             ).map(([k, lbl]) => (
@@ -200,10 +200,10 @@ export function InspectorPanel() {
                 key={k}
                 type="button"
                 onClick={() => setSubsystemFilter(k)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 ${
                   subsystemFilter === k
-                    ? 'bg-sky-500/25 border-sky-400/50 text-sky-100'
-                    : 'bg-slate-900/70 border-slate-700/60 text-slate-400 hover:text-slate-200'
+                    ? 'bg-sky-500/20 border-sky-400/60 text-sky-100 shadow-sm'
+                    : 'bg-slate-900/75 border-slate-700/60 text-slate-400 hover:text-slate-200 hover:border-slate-600'
                 }`}
               >
                 {lbl}

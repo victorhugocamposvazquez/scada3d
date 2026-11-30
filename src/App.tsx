@@ -8,7 +8,8 @@ import {
   Scissors,
   Sun,
   Tag,
-  Wind
+  Wind,
+  Zap
 } from 'lucide-react';
 import { CommandPalette } from './components/CommandPalette';
 import { ConstructorWorkspace } from './components/ConstructorWorkspace';
@@ -41,6 +42,8 @@ export default function App() {
   const engineeringGuideKey = usePlantStore((s) => s.engineeringGuideKey);
   const setEngineeringGuideKey = usePlantStore((s) => s.setEngineeringGuideKey);
 
+  const cop = usePlantStore((s) => s.cop);
+  const totalKw = usePlantStore((s) => s.totalKw);
   const nh3Ppm = usePlantStore((s) => s.nh3Ppm);
   const highPressureBar = usePlantStore((s) => s.highPressureBar);
   const assets = usePlantStore((s) => s.assets);
@@ -190,9 +193,26 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg glass-chip text-[10px] font-mono text-slate-300">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  Three.js PBR · HDRI · Bloom · GLB Ready
+                {/* Live Plant Telemetry Pill (COP · kW · NH3) right over the operational 3D viewport */}
+                <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl glass-chip font-mono text-[11px] text-slate-200 pointer-events-auto shadow-lg">
+                  <span className="flex items-center gap-1 whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    <span className="text-slate-400">COP</span>
+                    <strong className="text-emerald-400">{cop.toFixed(2)}</strong>
+                  </span>
+                  <span className="h-3 w-px bg-slate-700" />
+                  <span className="flex items-center gap-1 whitespace-nowrap">
+                    <Zap className="w-3 h-3 text-sky-400" />
+                    <strong>{totalKw.toFixed(0)} kW</strong>
+                  </span>
+                  <span className="h-3 w-px bg-slate-700" />
+                  <span
+                    className={`whitespace-nowrap ${
+                      nh3Ppm > 15 ? 'text-red-300 font-bold animate-pulse' : 'text-slate-300'
+                    }`}
+                  >
+                    NH₃ <strong>{nh3Ppm.toFixed(0)} ppm</strong>
+                  </span>
                 </div>
               </div>
 
@@ -239,6 +259,28 @@ export default function App() {
               }`}
             >
               <Scada2DCanvas />
+              {viewMode === '2d' && (
+                <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl glass-chip font-mono text-[11px] text-slate-200 absolute top-2.5 right-2.5 z-20 shadow-lg pointer-events-none">
+                  <span className="flex items-center gap-1 whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    <span className="text-slate-400">COP</span>
+                    <strong className="text-emerald-400">{cop.toFixed(2)}</strong>
+                  </span>
+                  <span className="h-3 w-px bg-slate-700" />
+                  <span className="flex items-center gap-1 whitespace-nowrap">
+                    <Zap className="w-3 h-3 text-sky-400" />
+                    <strong>{totalKw.toFixed(0)} kW</strong>
+                  </span>
+                  <span className="h-3 w-px bg-slate-700" />
+                  <span
+                    className={`whitespace-nowrap ${
+                      nh3Ppm > 15 ? 'text-red-300 font-bold animate-pulse' : 'text-slate-300'
+                    }`}
+                  >
+                    NH₃ <strong>{nh3Ppm.toFixed(0)} ppm</strong>
+                  </span>
+                </div>
+              )}
             </section>
           )}
         </div>
