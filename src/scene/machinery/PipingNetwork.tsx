@@ -30,18 +30,17 @@ function pipeColors(
   return { base: '#c8d2dc', flange: '#334155', band: '#1d4ed8', emissive: '#000000', emInt: 0 };
 }
 
-function FlowPulses({ pipe, activeFactor }: { pipe: PipeRoute3D; activeFactor: number }) {
+function FlowPulses({
+  pipe,
+  straights,
+  activeFactor
+}: {
+  pipe: PipeRoute3D;
+  straights: StraightMeta[];
+  activeFactor: number;
+}) {
   const groupRef = useRef<THREE.Group>(null);
-  const segLens = useMemo(() => {
-    const lens: number[] = [];
-    for (let i = 0; i < pipe.points.length - 1; i++) {
-      const a = pipe.points[i];
-      const b = pipe.points[i + 1];
-      lens.push(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
-    }
-    return lens;
-  }, [pipe.points]);
-  const totalLen = useMemo(() => segLens.reduce((acc, v) => acc + v, 0), [segLens]);
+  const totalLen = useMemo(() => straights.reduce((acc, s) => acc + s.len, 0), [straights]);
 
   const pulseColor =
     pipe.kind === 'hot'
@@ -53,24 +52,24 @@ function FlowPulses({ pipe, activeFactor }: { pipe: PipeRoute3D; activeFactor: n
           : '#93c5fd';
 
   useFrame((state) => {
-    if (!groupRef.current) return;
+    if (!groupRef.current || straights.length === 0 || totalLen <= 0.01) return;
     const t = state.clock.elapsedTime;
     groupRef.current.children.forEach((child, k) => {
       const u = (t * pipe.speed * activeFactor * 0.22 + k / 5) % 1;
       let d = u * totalLen;
-      for (let i = 0; i < segLens.length; i++) {
-        if (d <= segLens[i] || i === segLens.length - 1) {
-          const frac = Math.max(0, Math.min(1, d / (segLens[i] || 1)));
-          const a = pipe.points[i];
-          const b = pipe.points[i + 1];
+      for (let i = 0; i < straights.length; i++) {
+        const seg = straights[i];
+        if (d <= seg.len || i === straights.length - 1) {
+          const frac = Math.max(0.08, Math.min(0.92, d / (seg.len || 1)));
           child.position.set(
-            a[0] + (b[0] - a[0]) * frac,
-            a[1] + (b[1] - a[1]) * frac,
-            a[2] + (b[2] - a[2]) * frac
+            seg.start[0] + (seg.end[0] - seg.start[0]) * frac,
+            seg.start[1] + (seg.end[1] - seg.start[1]) * frac,
+            seg.start[2] + (seg.end[2] - seg.start[2]) * frac
           );
+          child.quaternion.copy(seg.quat);
           break;
         }
-        d -= segLens[i];
+        d -= seg.len;
       }
     });
   });
@@ -79,7 +78,7 @@ function FlowPulses({ pipe, activeFactor }: { pipe: PipeRoute3D; activeFactor: n
     <group ref={groupRef}>
       {[0, 1, 2, 3, 4].map((k) => (
         <mesh key={k}>
-          <sphereGeometry args={[pipe.radius * 1.18, 10, 10]} />
+          <cylinderGeometry args={[pipe.radius * 1.18, pipe.radius * 1.18, 0.16, 16]} />
           <meshStandardMaterial
             color={pulseColor}
             emissive={pulseColor}
@@ -98,6 +97,8 @@ interface StraightMeta {
   euler: [number, number, number];
   len: number;
   start: [number, number, number];
+  end: [number, number, number];
+  insetStart: [number, number, number];
 }
 
 function getStraightMeta(pts: [number, number, number][]): StraightMeta[] {
@@ -109,10 +110,20 @@ function getStraightMeta(pts: [number, number, number][]): StraightMeta[] {
     const dir = b.clone().sub(a);
     const len = dir.length();
     if (len < 0.01) continue;
-    const quat = new THREE.Quaternion().setFromUnitVectors(up, dir.clone().normalize());
+    const unit = dir.clone().normalize();
+    const quat = new THREE.Quaternion().setFromUnitVectors(up, unit);
     const e = new THREE.Euler().setFromQuaternion(quat);
     const mid = a.clone().add(b).multiplyScalar(0.5);
-    out.push({ mid: [mid.x, mid.y, mid.z], quat, euler: [e.x, e.y, e.z], len, start: pts[i] });
+    const inset = a.clone().addScaledVector(unit, Math.min(0.55, len * 0.35));
+    out.push({
+      mid: [mid.x, mid.y, mid.z],
+      quat,
+      euler: [e.x, e.y, e.z],
+      len,
+      start: pts[i],
+      end: pts[i + 1],
+      insetStart: [inset.x, inset.y, inset.z]
+    });
   }
   return out;
 }
@@ -162,7 +173,7 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
 
     const baseRoutes = isDemo ? PIPES_3D : [];
     return [...baseRoutes, ...dynamicRoutes].map((pipe) => {
-      const curve = createRoundedPipeCurve(pipe.points, 0.34);
+      const curve = createRoundedPipeCurve(pipe.points, 0.3);
       const tubeGeo = new THREE.TubeGeometry(curve, 72, pipe.radius * rMult, 16, false);
       const straights = getStraightMeta(pipe.points);
       return { pipe, tubeGeo, straights };
@@ -177,7 +188,7 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
 
         return (
           <group key={pipe.id}>
-            {/* True Continuous Smooth Swept 90° Pipe Run (TubeGeometry — zero sphere corners!) */}
+            {/* True Continuous Smooth Swept 90° Pipe Run */}
             <mesh geometry={tubeGeo} castShadow receiveShadow>
               <meshStandardMaterial
                 color={c.base}
@@ -189,7 +200,7 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
               />
             </mesh>
 
-            {/* DIN-2403 Identification Rings, Bolted Flanges & Isolation Valve Handwheels */}
+            {/* DIN-2403 Identification Rings, Flush Straight-Section Flanges & Valve Handwheels */}
             {straights.map((s, idx) => (
               <group key={idx}>
                 {s.len > 1.5 && (
@@ -199,14 +210,41 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
                   </mesh>
                 )}
 
-                <BoltedFlange
-                  position={s.start}
-                  rotation={s.euler}
-                  radius={r * 1.48}
-                  thickness={0.045}
-                  boltCount={6}
-                  color={c.flange}
-                />
+                {/* Start nozzle flange (caps beginning of pipe cleanly) */}
+                {idx === 0 && (
+                  <BoltedFlange
+                    position={s.start}
+                    rotation={s.euler}
+                    radius={r * 1.48}
+                    thickness={0.055}
+                    boltCount={6}
+                    color={c.flange}
+                  />
+                )}
+
+                {/* End nozzle flange (caps end of pipe cleanly — no hollow open tubes!) */}
+                {idx === straights.length - 1 && (
+                  <BoltedFlange
+                    position={s.end}
+                    rotation={s.euler}
+                    radius={r * 1.48}
+                    thickness={0.055}
+                    boltCount={6}
+                    color={c.flange}
+                  />
+                )}
+
+                {/* Intermediate coupling flange safely inset on straight sections (never floating on elbows!) */}
+                {idx > 0 && s.len > 1.8 && (
+                  <BoltedFlange
+                    position={s.insetStart}
+                    rotation={s.euler}
+                    radius={r * 1.42}
+                    thickness={0.045}
+                    boltCount={6}
+                    color={c.flange}
+                  />
+                )}
 
                 {s.len > 3.2 && idx === 1 && (
                   <group position={[s.mid[0], s.mid[1] + 0.28, s.mid[2]]}>
@@ -227,7 +265,7 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
               </group>
             ))}
 
-            {lens === 'flow' && <FlowPulses pipe={pipe} activeFactor={activity} />}
+            {lens === 'flow' && <FlowPulses pipe={pipe} straights={straights} activeFactor={activity} />}
           </group>
         );
       })}
