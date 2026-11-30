@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   Box,
-  Building2,
   Check,
   FolderPlus,
   Hammer,
@@ -70,14 +69,20 @@ export function ProjectsModal({
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3 bg-[#0e1626]">
-          <div>
-            <h2 className="text-base font-bold text-white flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-sky-400" />
-              Mis Instalaciones Frigoríficas
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Elige una planta existente o crea una nueva instalación para diseñarla en 2D y 3D
-            </p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/brand/centiox-icon.png"
+              alt="Centiox"
+              className="w-9 h-9 rounded-xl shadow-md ring-1 ring-indigo-400/40 shrink-0 select-none"
+            />
+            <div>
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                Mis Instalaciones Frigoríficas
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Elige una planta existente o crea una nueva instalación en Centiox para diseñarla en 2D y 3D
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             {!creating && (

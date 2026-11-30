@@ -7,7 +7,6 @@ import {
   Building2,
   ChevronDown,
   Columns2,
-  Cpu,
   Hammer,
   Layers,
   Menu,
@@ -67,14 +66,25 @@ export function TopBar() {
       <header className="relative z-40 h-12 shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-4 glass-panel border-x-0 border-t-0">
       {/* Brand + Global Active Installation Pill */}
       <div className="flex items-center gap-2 min-w-0">
-        <div className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
-          <Cpu className="w-4 h-4 text-sky-400" />
-        </div>
-        <div className="leading-tight truncate hidden sm:block">
-          <div className="text-xs sm:text-sm font-bold tracking-tight text-white">
-            CENTIOX
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={() => setViewMode('3d')}
+          className="flex items-center gap-2 shrink-0 rounded-lg focus:outline-none hover:opacity-90 transition"
+          title="Centiox — Volver al Visor 3D"
+        >
+          <img
+            src="/brand/centiox-icon.png"
+            alt="Centiox"
+            className="w-7 h-7 rounded-lg shadow-sm ring-1 ring-indigo-400/35 shrink-0 select-none"
+          />
+          <img
+            src="/brand/centiox-logo-dark.png"
+            alt="Centiox"
+            className="hidden sm:block h-[19px] w-auto object-contain select-none"
+          />
+        </button>
+
+        <div className="hidden sm:block h-5 w-px bg-slate-700/70 mx-0.5 shrink-0" />
 
         <button
           type="button"
