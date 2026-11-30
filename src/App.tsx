@@ -239,8 +239,8 @@ export default function App() {
         {viewMode !== 'constructor' && <InspectorPanel />}
       </main>
 
-      {/* Mobile Floating 2-Stage Bottom Sheet (Never hides upper global plant view!) */}
-      <MobileBottomSheet />
+      {/* Mobile Floating 2-Stage Bottom Sheet (hidden in Constructor so it doesn't cover editor controls) */}
+      {viewMode !== 'constructor' && <MobileBottomSheet />}
 
       {/* ⌘K Command Palette */}
       <CommandPalette />

@@ -208,15 +208,17 @@ export function TopBar() {
           )}
         </button>
 
-        {/* Mobile Equipos / Panel Drawer Toggle */}
-        <button
-          type="button"
-          onClick={() => setMobileDrawerOpen(!mobileDrawerOpen)}
-          className="lg:hidden flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-medium"
-        >
-          <Menu className="w-3.5 h-3.5" />
-          <span>Equipos</span>
-        </button>
+        {/* Mobile Equipos / Panel Drawer Toggle (hidden in Constructor) */}
+        {viewMode !== 'constructor' && (
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(!mobileDrawerOpen)}
+            className="lg:hidden flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-medium"
+          >
+            <Menu className="w-3.5 h-3.5" />
+            <span>Equipos</span>
+          </button>
+        )}
       </div>
       </header>
 
