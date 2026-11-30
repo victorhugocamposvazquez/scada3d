@@ -71,7 +71,7 @@ export const AUTOMATION_LEVELS: AutomationLevelMeta[] = [
 ];
 
 /**
- * Exact telemetry reading contract spoken by Gradiox Go OPC-UA Gateway (pasarela-opcua).
+ * Exact telemetry reading contract spoken by Centiox Go OPC-UA Gateway (pasarela-opcua).
  * Matches `LecturaOpc = { v: string; t: number; x: boolean | number | string | null; c?: string }`
  */
 export interface GatewayOpcReading {

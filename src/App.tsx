@@ -120,7 +120,7 @@ export default function App() {
             </section>
           )}
 
-          {/* OPTIMIZATION SUBMODULE (GRADIOX TWO-BODY THERMAL & TARIFF ENGINE) */}
+          {/* OPTIMIZATION SUBMODULE (CENTIOX AHORRO TWO-BODY THERMAL & TARIFF ENGINE) */}
           {viewMode === 'optimization' && (
             <section className="relative w-full h-full min-w-0 min-h-0 overflow-hidden">
               <OptimizationWorkspace />

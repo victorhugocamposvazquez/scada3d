@@ -218,7 +218,7 @@ export function OptimizationWorkspace() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-semibold text-emerald-300">
                 <Sparkles className="w-3.5 h-3.5" />
-                Módulo de Optimización Energética · Motor Físico Gradiox
+                Centiox Ahorro · Motor Térmico & Tarifario
               </span>
               <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10.5px] font-mono text-amber-200">
                 {tariff.isDefault ? 'Simulado · Tarifa de partida' : 'Simulado · Tarifa personalizada'}
@@ -247,7 +247,7 @@ export function OptimizationWorkspace() {
           </div>
         </div>
 
-        {/* 5 Automation Levels Selector (Gradiox 0..4 Policy) */}
+        {/* 5 Automation Levels Selector (Centiox 0..4 Policy) */}
         <div className="rounded-2xl border border-slate-800 bg-[#0c121e] p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-white">
@@ -522,17 +522,17 @@ export function OptimizationWorkspace() {
               </div>
             )}
 
-            {/* Gradiox Go OPC-UA Gateway Compatibility Card */}
+            {/* Centiox Go OPC-UA Gateway Compatibility Card */}
             <div className="rounded-2xl border border-slate-800 bg-[#0c121e] p-4 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Radio className="w-4 h-4 text-emerald-400" />
                   <div>
                     <div className="text-xs font-bold text-white">
-                      Puente Pasarela OPC-UA (compatible con <code className="text-sky-300">pasarela-opcua</code> en Go)
+                      Centiox Gateway OPC-UA (<code className="text-sky-300">pasarela-opcua</code> en Go)
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      Contrato <code className="text-slate-300">X-Gradiox-Protocolo: 1</code> · Mismas lecturas{' '}
+                      Protocolo v1 · Lecturas{' '}
                       <code className="text-slate-300">{'{ v, t, x }'}</code> listas para Nivel 0 (Mirar) en planta real
                     </div>
                   </div>
