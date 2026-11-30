@@ -43,20 +43,26 @@ export function FloatingPins3D({
     <>
       {assets.map((a) => {
         const isSel = a.id === selectedId;
-        const dotClass =
-          a.status === 'error'
+        const isLoto = a.controlMode === 'loto';
+        const isManual = a.controlMode === 'manual';
+
+        const dotClass = isLoto
+          ? 'bg-fuchsia-400 shadow-[0_0_6px_#e879f9]'
+          : a.status === 'error'
             ? 'bg-red-500 shadow-[0_0_6px_#ef4444]'
-            : a.status === 'warn'
+            : a.status === 'warn' || isManual
               ? 'bg-amber-400 shadow-[0_0_6px_#f59e0b]'
               : 'bg-emerald-400';
 
         const pillClass = isSel
           ? 'border-sky-400 bg-[#08192b]/95 text-white ring-1 ring-sky-400/50 scale-105'
-          : a.status === 'error'
-            ? 'border-red-500/80 bg-red-950/90 text-red-100'
-            : a.status === 'warn'
-              ? 'border-amber-400/80 bg-amber-950/88 text-amber-100'
-              : 'border-slate-500/35 bg-[#0c1320]/82 text-slate-100 hover:border-sky-400/70';
+          : isLoto
+            ? 'border-fuchsia-400/80 bg-fuchsia-950/90 text-fuchsia-100'
+            : a.status === 'error'
+              ? 'border-red-500/80 bg-red-950/90 text-red-100'
+              : a.status === 'warn'
+                ? 'border-amber-400/80 bg-amber-950/88 text-amber-100'
+                : 'border-slate-500/35 bg-[#0c1320]/82 text-slate-100 hover:border-sky-400/70';
 
         const yOff = a.pos[1] + a.size[1] + (PIN_Y_EXTRA[a.id] ?? 0.5);
 
@@ -81,8 +87,18 @@ export function FloatingPins3D({
             >
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />
               <span className="text-[10px] font-semibold tracking-wide text-slate-300">{a.id}</span>
+              {isLoto && (
+                <span className="px-1 py-0.2 rounded bg-fuchsia-500/30 border border-fuchsia-400/60 text-[9px] font-bold text-fuchsia-200 tracking-wider">
+                  LOTO
+                </span>
+              )}
+              {isManual && (
+                <span className="px-1 py-0.2 rounded bg-amber-500/25 border border-amber-400/60 text-[9px] font-bold text-amber-200 tracking-wider">
+                  MAN
+                </span>
+              )}
               <span className="font-mono text-[10.5px] font-semibold text-white">
-                {compactReadout(a)}
+                {isLoto ? 'BLOQ' : compactReadout(a)}
               </span>
             </button>
           </Html>

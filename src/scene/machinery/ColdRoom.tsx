@@ -161,7 +161,13 @@ export function ColdRoom({
   const frameColor = isSelected ? '#38bdf8' : '#d8e0e8';
   const statusLightColor = asset.doorOpen ? '#f59e0b' : asset.defrost ? '#fb923c' : '#22c55e';
   const ringColor =
-    asset.status === 'error' ? '#ef4444' : asset.status === 'warn' ? '#f59e0b' : '#38bdf8';
+    asset.controlMode === 'loto'
+      ? '#e879f9'
+      : asset.status === 'error'
+        ? '#ef4444'
+        : asset.status === 'warn' || asset.controlMode === 'manual'
+          ? '#f59e0b'
+          : '#38bdf8';
 
   return (
     <group
@@ -527,7 +533,7 @@ export function ColdRoom({
       </group>
 
       {/* Selection Floor Border */}
-      {(isSelected || isHovered || asset.status !== 'ok') && (
+      {(isSelected || isHovered || asset.status !== 'ok' || asset.controlMode === 'loto' || asset.controlMode === 'manual') && (
         <group position={[0, 0.025, 0]}>
           <mesh position={[0, 0, sz / 2 + 0.25]}>
             <boxGeometry args={[sx + 0.5, 0.02, 0.04]} />

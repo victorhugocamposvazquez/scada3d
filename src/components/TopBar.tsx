@@ -12,6 +12,8 @@ import {
   Layers,
   Menu,
   Search,
+  Shield,
+  Wrench,
   Zap
 } from 'lucide-react';
 import { usePlantStore } from '../store/usePlantStore';
@@ -42,18 +44,21 @@ export function TopBar() {
   const scenario = usePlantStore((s) => s.scenario);
   const applyScenario = usePlantStore((s) => s.applyScenario);
   const setCmdOpen = usePlantStore((s) => s.setCmdOpen);
+  const userRole = usePlantStore((s) => s.userRole);
+  const setUserRole = usePlantStore((s) => s.setUserRole);
   const setActiveTab = usePlantStore((s) => s.setActiveTab);
   const mobileDrawerOpen = usePlantStore((s) => s.mobileDrawerOpen);
   const setMobileDrawerOpen = usePlantStore((s) => s.setMobileDrawerOpen);
 
   const unackCount = events.filter((e) => !e.ack).length;
 
-  const modes: { id: ViewMode; label: string; icon: typeof Box }[] = [
+  const allModes: { id: ViewMode; label: string; icon: typeof Box }[] = [
     { id: '3d', label: '3D Real', icon: Box },
     { id: '2d', label: 'SCADA 2D', icon: Layers },
     { id: 'hybrid', label: 'Híbrido', icon: Columns2 },
     { id: 'constructor', label: 'Constructor', icon: Hammer }
   ];
+  const modes = userRole === 'operator' ? allModes.filter((m) => m.id !== 'constructor') : allModes;
 
   return (
     <>
@@ -72,7 +77,7 @@ export function TopBar() {
         <button
           type="button"
           onClick={() => setProjectsOpen(true)}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/70 hover:border-sky-400/50 text-xs font-medium text-slate-100 max-w-[190px] sm:max-w-[230px] transition"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/70 hover:border-sky-400/50 text-xs font-medium text-slate-100 max-w-[160px] sm:max-w-[220px] transition"
           title="Cambiar o crear instalación frigorífica"
         >
           <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -81,7 +86,7 @@ export function TopBar() {
         </button>
       </div>
 
-      {/* View Mode Switcher (3D Real / SCADA 2D / Híbrido) */}
+      {/* View Mode Switcher (3D Real / SCADA 2D / Híbrido / Constructor) */}
       <div className="flex items-center bg-slate-900/90 p-0.5 rounded-lg border border-slate-700/60">
         {modes.map(({ id, label, icon: Icon }) => {
           const active = viewMode === id;
@@ -103,8 +108,36 @@ export function TopBar() {
         })}
       </div>
 
-      {/* Right KPI Pills & Actions */}
+      {/* Right Role Switch + KPI Pills & Actions */}
       <div className="flex items-center gap-1.5 sm:gap-2">
+        {/* Operación vs Ingeniería Role Toggle */}
+        <button
+          type="button"
+          onClick={() => setUserRole(userRole === 'engineering' ? 'operator' : 'engineering')}
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+            userRole === 'operator'
+              ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+              : 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+          }`}
+          title={
+            userRole === 'operator'
+              ? 'Modo Operación (sala de control sin herramientas de edición) — clic para pasar a Ingeniería'
+              : 'Modo Ingeniería (Constructor, tags PLC y umbrales) — clic para pasar a Operación'
+          }
+        >
+          {userRole === 'operator' ? (
+            <>
+              <Shield className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Operación</span>
+            </>
+          ) : (
+            <>
+              <Wrench className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Ingeniería</span>
+            </>
+          )}
+        </button>
+
         <div className="hidden xl:flex items-center gap-1.5 font-mono text-xs">
           <span className="px-2.5 py-1 rounded-full glass-chip text-slate-200">
             COP <strong className="text-emerald-400">{cop.toFixed(2)}</strong>

@@ -42,7 +42,13 @@ export function AsmeVessel({
   const liquidColor = isLow ? '#38bdf8' : '#f59e0b';
   const liquidHeight = Math.max(0.1, (asset.levelPct / 100) * 1.38);
   const ringColor =
-    asset.status === 'error' ? '#ef4444' : asset.status === 'warn' ? '#f59e0b' : '#38bdf8';
+    asset.controlMode === 'loto'
+      ? '#e879f9'
+      : asset.status === 'error'
+        ? '#ef4444'
+        : asset.status === 'warn' || asset.controlMode === 'manual'
+          ? '#f59e0b'
+          : '#38bdf8';
 
   const needleAngle = -1.1 + Math.min(1, Math.max(0, asset.pressureBar / 16)) * 2.2;
 
@@ -241,7 +247,7 @@ export function AsmeVessel({
         document.body.style.cursor = 'auto';
       }}
     >
-      {(isSelected || isHovered || asset.status !== 'ok') && (
+      {(isSelected || isHovered || asset.status !== 'ok' || asset.controlMode === 'loto' || asset.controlMode === 'manual') && (
         <mesh position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[1.65, 1.74, 36]} />
           <meshStandardMaterial color={ringColor} emissive={ringColor} emissiveIntensity={1.8} toneMapped={false} />

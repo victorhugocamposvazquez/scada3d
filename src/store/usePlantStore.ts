@@ -2,12 +2,14 @@ import { create } from 'zustand';
 import { CAMERA_PRESETS, createInitialAssets, INITIAL_EVENTS } from '../data/defaultPlant';
 import type {
   AlarmEvent,
+  AlarmThresholds,
   AssetType,
   CameraPresetId,
   CameraTargetState,
   ChamberAsset,
   CompressorAsset,
   CondenserAsset,
+  ControlMode,
   CoolingSystemType,
   CustomPipeConnection,
   GlbModelConfig,
@@ -15,8 +17,10 @@ import type {
   PipeKind,
   PlantAsset,
   PlantProject,
+  PlcTagBinding,
   ScenarioId,
   SubsystemKey,
+  UserRole,
   VesselAsset,
   ViewMode
 } from '../types/scada';
@@ -32,6 +36,7 @@ interface PlantStoreState {
   selectedId: string;
   hoveredId: string | null;
 
+  userRole: UserRole;
   viewMode: ViewMode;
   lens3d: Lens3D;
   cinemaNight: boolean;
@@ -98,6 +103,14 @@ interface PlantStoreState {
   toggleChamberDoor: (id: string) => void;
   toggleChamberDefrost: (id: string) => void;
   setCondenserFan: (id: string, fanVfd: number) => void;
+
+  // Professional SCADA Role, HOA / LOTO, Alarm Limits & PLC Tag Binding
+  setUserRole: (role: UserRole) => void;
+  setAssetControlMode: (id: string, mode: ControlMode) => void;
+  setAssetScadaConfig: (
+    id: string,
+    patch: { alarmLimits?: AlarmThresholds; plcBinding?: PlcTagBinding }
+  ) => void;
 
   // Scenarios & AI
   applyScenario: (scenario: ScenarioId) => void;
@@ -212,6 +225,7 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
   selectedId: INITIAL_ACTIVE_PROJECT.assets[0]?.id ?? '',
   hoveredId: null,
 
+  userRole: 'engineering',
   viewMode: '3d',
   lens3d: 'realistic',
   cinemaNight: true,
@@ -329,18 +343,32 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
   },
 
   toggleCompressorRun: (id) =>
-    set((s) => ({
-      assets: s.assets.map((a) =>
-        a.id === id && a.type === 'compressor'
-          ? { ...a, running: !a.running, vfd: !a.running ? Math.max(45, a.vfd) : 0 }
-          : a
-      )
-    })),
+    set((s) => {
+      const target = s.assets.find((a) => a.id === id && a.type === 'compressor') as CompressorAsset | undefined;
+      if (!target || target.controlMode === 'loto') return s;
+      const nextRunning = !target.running;
+      const evt: AlarmEvent = {
+        id: `EVT-${++evtCounter}`,
+        timestamp: nowStamp(),
+        severity: nextRunning ? 'info' : 'warn',
+        assetId: id,
+        message: nextRunning ? `Operador arrancó ${id}` : `Paro controlado ejecutado en ${id}`,
+        ack: true
+      };
+      return {
+        assets: s.assets.map((a) =>
+          a.id === id && a.type === 'compressor'
+            ? { ...a, running: nextRunning, vfd: nextRunning ? Math.max(45, a.vfd) : 0 }
+            : a
+        ),
+        events: [evt, ...s.events].slice(0, 40)
+      };
+    }),
 
   setCompressorVfd: (id, vfd) =>
     set((s) => ({
       assets: s.assets.map((a) =>
-        a.id === id && a.type === 'compressor'
+        a.id === id && a.type === 'compressor' && a.controlMode !== 'loto'
           ? { ...a, vfd, running: vfd > 0 }
           : a
       )
@@ -365,22 +393,91 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
     })),
 
   toggleChamberDefrost: (id) =>
-    set((s) => ({
-      assets: s.assets.map((a) =>
-        a.id === id && (a.type === 'chamber' || a.type === 'tunnel')
-          ? { ...a, defrost: !a.defrost }
-          : a
-      )
-    })),
+    set((s) => {
+      const target = s.assets.find((a) => a.id === id && (a.type === 'chamber' || a.type === 'tunnel')) as
+        | ChamberAsset
+        | undefined;
+      if (!target || target.controlMode === 'loto') return s;
+      const nextDef = !target.defrost;
+      const evt: AlarmEvent = {
+        id: `EVT-${++evtCounter}`,
+        timestamp: nowStamp(),
+        severity: 'info',
+        assetId: id,
+        message: nextDef ? `Desescarche forzado iniciado en ${id}` : `Desescarche finalizado en ${id}`,
+        ack: true
+      };
+      return {
+        assets: s.assets.map((a) =>
+          a.id === id && (a.type === 'chamber' || a.type === 'tunnel')
+            ? { ...a, defrost: nextDef }
+            : a
+        ),
+        events: [evt, ...s.events].slice(0, 40)
+      };
+    }),
 
   setCondenserFan: (id, fanVfd) =>
     set((s) => ({
       assets: s.assets.map((a) =>
-        a.id === id && a.type === 'condenser'
+        a.id === id && a.type === 'condenser' && a.controlMode !== 'loto'
           ? { ...a, fanVfd, running: fanVfd > 0 }
           : a
       )
     })),
+
+  setUserRole: (role) =>
+    set((s) => ({
+      userRole: role,
+      viewMode: role === 'operator' && s.viewMode === 'constructor' ? '3d' : s.viewMode
+    })),
+
+  setAssetControlMode: (id, mode) =>
+    set((s) => {
+      const nextAssets = s.assets.map((a) => {
+        if (a.id !== id) return a;
+        if (mode === 'loto') {
+          if (a.type === 'compressor') return { ...a, controlMode: mode, running: false, vfd: 0 };
+          if (a.type === 'condenser') return { ...a, controlMode: mode, running: false, fanVfd: 0 };
+          if (a.type === 'chamber' || a.type === 'tunnel') return { ...a, controlMode: mode, evapFansPct: 0 };
+          return { ...a, controlMode: mode, pumpRunning: false };
+        }
+        return { ...a, controlMode: mode };
+      });
+      const label =
+        mode === 'loto'
+          ? `LOTO ACTIVADO · ${id} bloqueado para mantenimiento`
+          : mode === 'manual'
+            ? `HOA · ${id} pasado a control MANUAL`
+            : `HOA · ${id} devuelto a AUTOMÁTICO (PLC)`;
+      const evt: AlarmEvent = {
+        id: `EVT-${++evtCounter}`,
+        timestamp: nowStamp(),
+        severity: mode === 'loto' ? 'warn' : 'info',
+        assetId: id,
+        message: label,
+        ack: true
+      };
+      const nextProjects = s.projects.map((p) =>
+        p.id === s.activeProjectId ? { ...p, assets: nextAssets, updatedAt: new Date().toISOString() } : p
+      );
+      persistProjects(nextProjects, s.activeProjectId);
+      return {
+        assets: nextAssets,
+        projects: nextProjects,
+        events: [evt, ...s.events].slice(0, 40)
+      };
+    }),
+
+  setAssetScadaConfig: (id, patch) =>
+    set((s) => {
+      const nextAssets = s.assets.map((a) => (a.id === id ? { ...a, ...patch } : a));
+      const nextProjects = s.projects.map((p) =>
+        p.id === s.activeProjectId ? { ...p, assets: nextAssets, updatedAt: new Date().toISOString() } : p
+      );
+      persistProjects(nextProjects, s.activeProjectId);
+      return { assets: nextAssets, projects: nextProjects };
+    }),
 
   applyScenario: (scenario) => {
     const state = get();

@@ -7,9 +7,12 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
+  Cpu,
   Crosshair,
   Eye,
+  Lock,
   Power,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
@@ -22,10 +25,17 @@ import type {
   ChamberAsset,
   CompressorAsset,
   CondenserAsset,
+  ControlMode,
   PlantAsset,
   SubsystemKey,
   VesselAsset
 } from '../types/scada';
+import {
+  getAlarmUnit,
+  getDefaultAlarmLimits,
+  getDefaultPlcBinding,
+  saturationTempC
+} from '../utils/refrigerationMath';
 import { SparklineChart } from './SparklineChart';
 
 const SUBSYSTEM_META: {
@@ -72,8 +82,10 @@ function assetQuickSummary(a: PlantAsset): { primary: string; barPct: number; ba
 
 export function InspectorPanel() {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [pendingConfirm, setPendingConfirm] = useState<{ label: string; onConfirm: () => void } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const userRole = usePlantStore((s) => s.userRole);
   const activeTab = usePlantStore((s) => s.activeTab);
   const setActiveTab = usePlantStore((s) => s.setActiveTab);
   const subsystemFilter = usePlantStore((s) => s.subsystemFilter);
@@ -100,6 +112,8 @@ export function InspectorPanel() {
   const toggleChamberDoor = usePlantStore((s) => s.toggleChamberDoor);
   const toggleChamberDefrost = usePlantStore((s) => s.toggleChamberDefrost);
   const setCondenserFan = usePlantStore((s) => s.setCondenserFan);
+  const setAssetControlMode = usePlantStore((s) => s.setAssetControlMode);
+  const setAssetScadaConfig = usePlantStore((s) => s.setAssetScadaConfig);
 
   const glbOverrides = usePlantStore((s) => s.glbOverrides);
   const setGlbOverride = usePlantStore((s) => s.setGlbOverride);
@@ -351,6 +365,96 @@ export function InspectorPanel() {
             </div>
           </div>
 
+          {/* HOA Control Mode Strip (AUTO / MAN / LOTO — synced in 3D & 2D) */}
+          <div className="rounded-xl bg-slate-900/80 border border-slate-700/60 p-2.5 space-y-2">
+            <div className="flex items-center justify-between text-[10.5px]">
+              <span className="text-slate-400 font-semibold uppercase tracking-wider">
+                Control HOA / Bloqueo
+              </span>
+              <span
+                className={`font-mono font-bold ${
+                  selectedAsset.controlMode === 'loto'
+                    ? 'text-fuchsia-300'
+                    : selectedAsset.controlMode === 'manual'
+                      ? 'text-amber-300'
+                      : 'text-emerald-300'
+                }`}
+              >
+                {selectedAsset.controlMode === 'loto'
+                  ? 'LOTO · BLOQUEADO'
+                  : selectedAsset.controlMode === 'manual'
+                    ? 'MANUAL'
+                    : 'AUTO (PLC)'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['auto', 'AUTO', 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'],
+                  ['manual', 'MAN', 'bg-amber-500/20 border-amber-400/50 text-amber-200'],
+                  ['loto', 'LOTO', 'bg-fuchsia-500/25 border-fuchsia-400/60 text-fuchsia-200']
+                ] as [ControlMode, string, string][]
+              ).map(([mode, lbl, activeCls]) => {
+                const curMode: ControlMode = selectedAsset.controlMode ?? 'auto';
+                const isAct = curMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      if (isAct) return;
+                      if (mode === 'loto') {
+                        setPendingConfirm({
+                          label: `¿Bloquear ${selectedAsset.id} en LOTO (parada y enclavamiento de mantenimiento)?`,
+                          onConfirm: () => setAssetControlMode(selectedAsset.id, 'loto')
+                        });
+                      } else {
+                        setPendingConfirm(null);
+                        setAssetControlMode(selectedAsset.id, mode);
+                      }
+                    }}
+                    className={`flex items-center justify-center gap-1 py-1.5 rounded-lg border text-[11px] font-bold transition ${
+                      isAct
+                        ? activeCls
+                        : 'border-slate-700 bg-slate-950/60 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {mode === 'loto' && <Lock className="w-3 h-3" />}
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+
+            {pendingConfirm && (
+              <div className="rounded-lg border border-amber-400/60 bg-amber-950/50 p-2.5 space-y-2">
+                <div className="flex items-start gap-1.5 text-[11px] text-amber-100 leading-snug">
+                  <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <span>{pendingConfirm.label}</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      pendingConfirm.onConfirm();
+                      setPendingConfirm(null);
+                    }}
+                    className="flex-1 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold"
+                  >
+                    Confirmar maniobra
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingConfirm(null)}
+                    className="px-2.5 py-1 rounded-md border border-slate-600 text-slate-300 text-[11px]"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Live Curve */}
           <div className="rounded-xl bg-slate-900/75 border border-slate-700/50 p-3">
             <div className="flex justify-between items-center mb-1.5">
@@ -378,20 +482,25 @@ export function InspectorPanel() {
           {/* Asset-Specific Telemetry & Controls */}
           {selectedAsset.type === 'compressor' && (() => {
             const c = selectedAsset as CompressorAsset;
+            const isLoto = c.controlMode === 'loto';
+            const tSatCond = saturationTempC(c.dischargeBar, c.refrigerant);
+            const tSatSuc = saturationTempC(c.suctionBar, c.refrigerant);
             return (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">
                   <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
-                    <div className="text-[10px] text-slate-400">Presión descarga</div>
+                    <div className="text-[10px] text-slate-400">Descarga · T. sat.</div>
                     <div className="font-mono text-sm font-bold text-white mt-0.5">
                       {c.dischargeBar.toFixed(2)} bar
                     </div>
+                    <div className="font-mono text-[10px] text-amber-300/90">Sat: {tSatCond}</div>
                   </div>
                   <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
-                    <div className="text-[10px] text-slate-400">Presión aspiración</div>
+                    <div className="text-[10px] text-slate-400">Aspiración · T. sat.</div>
                     <div className="font-mono text-sm font-bold text-white mt-0.5">
                       {c.suctionBar.toFixed(2)} bar
                     </div>
+                    <div className="font-mono text-[10px] text-sky-300/90">Sat: {tSatSuc}</div>
                   </div>
                   <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
                     <div className="text-[10px] text-slate-400">Temp. descarga</div>
@@ -416,21 +525,36 @@ export function InspectorPanel() {
                     type="range"
                     min={0}
                     max={100}
+                    disabled={isLoto}
                     value={Math.round(c.vfd)}
                     onChange={(e) => setCompressorVfd(c.id, Number(e.target.value))}
-                    className="w-full scada-slider"
+                    className="w-full scada-slider disabled:opacity-40"
                   />
                   <button
                     type="button"
-                    onClick={() => toggleCompressorRun(c.id)}
-                    className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                    disabled={isLoto}
+                    onClick={() => {
+                      if (c.running) {
+                        setPendingConfirm({
+                          label: `¿Ejecutar paro controlado en ${c.id}?`,
+                          onConfirm: () => toggleCompressorRun(c.id)
+                        });
+                      } else {
+                        toggleCompressorRun(c.id);
+                      }
+                    }}
+                    className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-40 ${
                       c.running
                         ? 'bg-red-500/15 border-red-500/40 text-red-200 hover:bg-red-500/25'
                         : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/25'
                     }`}
                   >
                     <Power className="w-3.5 h-3.5" />
-                    {c.running ? 'Paro controlado de compresor' : 'Arrancar compresor'}
+                    {isLoto
+                      ? 'Enclavado por LOTO'
+                      : c.running
+                        ? 'Paro controlado de compresor'
+                        : 'Arrancar compresor'}
                   </button>
                 </div>
               </div>
@@ -439,6 +563,7 @@ export function InspectorPanel() {
 
           {(selectedAsset.type === 'chamber' || selectedAsset.type === 'tunnel') && (() => {
             const ch = selectedAsset as ChamberAsset;
+            const isLoto = ch.controlMode === 'loto';
             return (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">
@@ -483,8 +608,18 @@ export function InspectorPanel() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => toggleChamberDefrost(ch.id)}
-                      className={`py-2 rounded-xl text-xs font-medium border ${
+                      disabled={isLoto}
+                      onClick={() => {
+                        if (!ch.defrost) {
+                          setPendingConfirm({
+                            label: `¿Iniciar desescarche forzado en ${ch.id}?`,
+                            onConfirm: () => toggleChamberDefrost(ch.id)
+                          });
+                        } else {
+                          toggleChamberDefrost(ch.id);
+                        }
+                      }}
+                      className={`py-2 rounded-xl text-xs font-medium border disabled:opacity-40 ${
                         ch.defrost
                           ? 'bg-orange-500/20 border-orange-400/50 text-orange-200'
                           : 'bg-slate-800 border-slate-700 text-slate-200'
@@ -538,6 +673,7 @@ export function InspectorPanel() {
 
           {selectedAsset.type === 'vessel' && (() => {
             const v = selectedAsset as VesselAsset;
+            const tSat = saturationTempC(v.pressureBar, v.refrigerant);
             return (
               <div className="grid grid-cols-2 gap-2">
                 <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
@@ -547,104 +683,210 @@ export function InspectorPanel() {
                   </div>
                 </div>
                 <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-2.5">
-                  <div className="text-[10px] text-slate-400">Presión ASME</div>
+                  <div className="text-[10px] text-slate-400">Presión · T. sat.</div>
                   <div className="font-mono text-base font-bold text-white mt-0.5">
                     {v.pressureBar.toFixed(2)} bar
                   </div>
+                  <div className="font-mono text-[10px] text-cyan-300/90">Sat: {tSat}</div>
                 </div>
               </div>
             );
           })()}
 
-          {/* PRODUCTION .GLB CAD MODEL INJECTOR & CALIBRATOR */}
-          <div className="rounded-xl bg-slate-900/75 border border-dashed border-slate-600/70 p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-200">Modelo CAD Blender (.glb)</span>
-              <span className="text-[10px] font-mono text-sky-400">
-                {glbOverrides[selectedAsset.id] ? 'GLB ACTIVO' : 'Procedural PBR'}
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 leading-snug">
-              Carga un <code className="text-slate-300">.glb</code> (con o sin compresión Draco) para sustituir este equipo con HDRI y sombras reales.
-            </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".glb,.gltf"
-              onChange={handleGlbUpload}
-              className="hidden"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-medium"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>{glbOverrides[selectedAsset.id] ? 'Cambiar .glb' : 'Cargar .glb'}</span>
-              </button>
-              {glbOverrides[selectedAsset.id] && (
-                <button
-                  type="button"
-                  onClick={() => setGlbOverride(selectedAsset.id, null)}
-                  className="p-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-300 hover:bg-red-500/25"
-                  title="Volver al modelo PBR por defecto"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+          {/* INDUSTRIAL SCADA: ALARM LIMITS (HH/H/L/LL) & PLC TAG BINDING */}
+          {(() => {
+            const limits = getDefaultAlarmLimits(selectedAsset);
+            const plc = getDefaultPlcBinding(selectedAsset);
+            const unit = getAlarmUnit(selectedAsset);
+            const editable = userRole === 'engineering';
+            return (
+              <div className="rounded-xl bg-slate-900/75 border border-slate-700/60 p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-200 flex items-center gap-1.5">
+                    <Cpu className="w-3.5 h-3.5 text-sky-400" />
+                    Umbrales Alarma & Tags PLC
+                  </span>
+                  <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                    {editable ? 'INGENIERÍA' : 'SOLO LECTURA'}
+                  </span>
+                </div>
 
-            {glbOverrides[selectedAsset.id] && (() => {
-              const cfg = glbOverrides[selectedAsset.id];
-              const rotDeg = Math.round(((cfg.rotation?.[1] ?? 0) * 180) / Math.PI);
-              const sc = cfg.scale ?? 1;
-              return (
-                <div className="pt-2 border-t border-slate-700/60 space-y-2">
-                  <div className="text-[10px] font-mono text-emerald-300 truncate">
-                    Archivo: {cfg.fileName ?? 'modelo.glb'}
+                {/* HH / H / L / LL Grid */}
+                <div className="grid grid-cols-4 gap-1.5 text-[10px]">
+                  {(
+                    [
+                      ['highHigh', 'HH', 'text-red-300 border-red-500/40'],
+                      ['high', 'H', 'text-amber-300 border-amber-500/40'],
+                      ['low', 'L', 'text-sky-300 border-sky-500/40'],
+                      ['lowLow', 'LL', 'text-indigo-300 border-indigo-500/40']
+                    ] as const
+                  ).map(([k, lbl, cls]) => (
+                    <label
+                      key={k}
+                      className={`rounded-lg border bg-slate-950/70 p-1.5 flex flex-col gap-0.5 ${cls}`}
+                    >
+                      <span className="font-bold">
+                        {lbl} ({unit})
+                      </span>
+                      {editable ? (
+                        <input
+                          type="number"
+                          step={0.5}
+                          value={limits[k] ?? 0}
+                          onChange={(e) =>
+                            setAssetScadaConfig(selectedAsset.id, {
+                              alarmLimits: { ...limits, [k]: Number(e.target.value) }
+                            })
+                          }
+                          className="w-full bg-transparent font-mono text-[11px] text-white outline-none"
+                        />
+                      ) : (
+                        <span className="font-mono text-[11px] text-white">{limits[k]}</span>
+                      )}
+                    </label>
+                  ))}
+                </div>
+
+                {/* PLC Protocol & Node / Register Address */}
+                <div className="space-y-1.5 pt-1 border-t border-slate-800">
+                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="text-slate-400">Protocolo campo</span>
+                    {editable ? (
+                      <select
+                        value={plc.protocol}
+                        onChange={(e) =>
+                          setAssetScadaConfig(selectedAsset.id, {
+                            plcBinding: {
+                              ...plc,
+                              protocol: e.target.value as 'OPC-UA' | 'Modbus TCP',
+                              nodeId:
+                                e.target.value === 'Modbus TCP'
+                                  ? `HR 40${String(selectedAsset.id.charCodeAt(0) % 90 + 10)}`
+                                  : `ns=2;s=Plant.${selectedAsset.id.replace('-', '_')}.PV`
+                            }
+                          })
+                        }
+                        className="rounded bg-slate-950 border border-slate-700 px-1.5 py-0.5 text-[10.5px] text-sky-300 font-mono"
+                      >
+                        <option value="OPC-UA">OPC-UA</option>
+                        <option value="Modbus TCP">Modbus TCP</option>
+                      </select>
+                    ) : (
+                      <span className="font-mono text-sky-300 font-semibold">{plc.protocol}</span>
+                    )}
                   </div>
-                  <div>
-                    <div className="flex justify-between text-[11px] text-slate-300 mb-0.5">
-                      <span>Escala</span>
-                      <span className="font-mono text-sky-300">{sc.toFixed(2)}×</span>
-                    </div>
+                  {editable ? (
                     <input
-                      type="range"
-                      min={0.3}
-                      max={2.5}
-                      step={0.05}
-                      value={sc}
+                      type="text"
+                      value={plc.nodeId}
                       onChange={(e) =>
-                        setGlbOverride(selectedAsset.id, { ...cfg, scale: Number(e.target.value) })
-                      }
-                      className="w-full scada-slider"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-[11px] text-slate-300 mb-0.5">
-                      <span>Rotación Y</span>
-                      <span className="font-mono text-sky-300">{rotDeg}°</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={360}
-                      step={15}
-                      value={rotDeg}
-                      onChange={(e) =>
-                        setGlbOverride(selectedAsset.id, {
-                          ...cfg,
-                          rotation: [0, (Number(e.target.value) * Math.PI) / 180, 0]
+                        setAssetScadaConfig(selectedAsset.id, {
+                          plcBinding: { ...plc, nodeId: e.target.value }
                         })
                       }
-                      className="w-full scada-slider"
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 font-mono text-[10.5px] text-emerald-300"
                     />
-                  </div>
+                  ) : (
+                    <div className="rounded-lg bg-slate-950/80 border border-slate-800 px-2 py-1 font-mono text-[10px] text-emerald-300/90 truncate">
+                      {plc.nodeId}
+                    </div>
+                  )}
                 </div>
-              );
-            })()}
-          </div>
+              </div>
+            );
+          })()}
+
+          {/* PRODUCTION .GLB CAD MODEL INJECTOR & CALIBRATOR (Engineering Role Only) */}
+          {userRole === 'engineering' && (
+            <div className="rounded-xl bg-slate-900/75 border border-dashed border-slate-600/70 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-200">Modelo CAD Blender (.glb)</span>
+                <span className="text-[10px] font-mono text-sky-400">
+                  {glbOverrides[selectedAsset.id] ? 'GLB ACTIVO' : 'Procedural PBR'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-snug">
+                Carga un <code className="text-slate-300">.glb</code> (con o sin compresión Draco) para sustituir este equipo con HDRI y sombras reales.
+              </p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".glb,.gltf"
+                onChange={handleGlbUpload}
+                className="hidden"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-medium"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{glbOverrides[selectedAsset.id] ? 'Cambiar .glb' : 'Cargar .glb'}</span>
+                </button>
+                {glbOverrides[selectedAsset.id] && (
+                  <button
+                    type="button"
+                    onClick={() => setGlbOverride(selectedAsset.id, null)}
+                    className="p-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-300 hover:bg-red-500/25"
+                    title="Volver al modelo PBR por defecto"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {glbOverrides[selectedAsset.id] && (() => {
+                const cfg = glbOverrides[selectedAsset.id];
+                const rotDeg = Math.round(((cfg.rotation?.[1] ?? 0) * 180) / Math.PI);
+                const sc = cfg.scale ?? 1;
+                return (
+                  <div className="pt-2 border-t border-slate-700/60 space-y-2">
+                    <div className="text-[10px] font-mono text-emerald-300 truncate">
+                      Archivo: {cfg.fileName ?? 'modelo.glb'}
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[11px] text-slate-300 mb-0.5">
+                        <span>Escala</span>
+                        <span className="font-mono text-sky-300">{sc.toFixed(2)}×</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.3}
+                        max={2.5}
+                        step={0.05}
+                        value={sc}
+                        onChange={(e) =>
+                          setGlbOverride(selectedAsset.id, { ...cfg, scale: Number(e.target.value) })
+                        }
+                        className="w-full scada-slider"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[11px] text-slate-300 mb-0.5">
+                        <span>Rotación Y</span>
+                        <span className="font-mono text-sky-300">{rotDeg}°</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={360}
+                        step={15}
+                        value={rotDeg}
+                        onChange={(e) =>
+                          setGlbOverride(selectedAsset.id, {
+                            ...cfg,
+                            rotation: [0, (Number(e.target.value) * Math.PI) / 180, 0]
+                          })
+                        }
+                        className="w-full scada-slider"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
         </div>
       )}
 

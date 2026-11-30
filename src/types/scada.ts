@@ -6,6 +6,23 @@ export type AssetStatus = 'ok' | 'warn' | 'error';
 
 export type ViewMode = '3d' | '2d' | 'hybrid' | 'constructor';
 
+export type UserRole = 'operator' | 'engineering';
+
+export type ControlMode = 'auto' | 'manual' | 'loto';
+
+export interface AlarmThresholds {
+  highHigh?: number;
+  high?: number;
+  low?: number;
+  lowLow?: number;
+}
+
+export interface PlcTagBinding {
+  protocol: 'OPC-UA' | 'Modbus TCP';
+  nodeId: string;
+  pollMs?: number;
+}
+
 export type Lens3D = 'realistic' | 'thermal' | 'flow';
 
 export type CameraPresetId = 'overview' | 'engine' | 'chambers' | 'condensers' | 'walkthrough';
@@ -22,6 +39,9 @@ export interface BaseAsset {
   model: string;
   refrigerant: string;
   status: AssetStatus;
+  controlMode?: ControlMode;
+  alarmLimits?: AlarmThresholds;
+  plcBinding?: PlcTagBinding;
   pos: [number, number, number];
   size: [number, number, number];
   rotationY?: number;
