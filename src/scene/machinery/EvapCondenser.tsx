@@ -8,6 +8,161 @@ import { AssetModelLoader } from '../AssetModelLoader';
 import { getIndustrialTextures } from '../textures';
 import { BoltedFlange, DialPressureGauge } from './cadPrimitives';
 
+/**
+ * Generates a realistic swept industrial axial fan blade (Evapco / Ziehl-Abegg style)
+ * lying along +X from root (x = hubRadius) to tip (x = tipRadius) with chord in Y,
+ * extruded thin in Z with smooth bevels, then rotated flat into the XZ rotor plane.
+ */
+function createAirfoilBladeGeometry(hubRadius: number, tipRadius: number): THREE.ExtrudeGeometry {
+  const span = tipRadius - hubRadius;
+  const shape = new THREE.Shape();
+  // Root leading edge -> curved swept leading edge -> rounded tip -> curved trailing edge -> root
+  shape.moveTo(hubRadius - 0.02, -0.055);
+  shape.bezierCurveTo(
+    hubRadius + span * 0.32, -0.085,
+    hubRadius + span * 0.72, -0.135,
+    tipRadius - 0.03, -0.105
+  );
+  shape.quadraticCurveTo(tipRadius + 0.015, -0.01, tipRadius - 0.02, 0.095);
+  shape.bezierCurveTo(
+    hubRadius + span * 0.68, 0.135,
+    hubRadius + span * 0.30, 0.095,
+    hubRadius - 0.02, 0.045
+  );
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.016,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.006,
+    bevelSegments: 2,
+    curveSegments: 16
+  });
+  // Center thickness around Z=0, then rotate into XZ plane (span +X, chord Z, thickness Y)
+  geo.translate(0, 0, -0.008);
+  geo.rotateX(-Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function AxialFanStack({
+  position,
+  rotorRef,
+  bladeGeo,
+  outerTopR = 0.78,
+  outerBotR = 0.82,
+  height = 0.44,
+  hubRadius = 0.17,
+  barrelColor = '#334155',
+  lipColor = '#64748b'
+}: {
+  position: [number, number, number];
+  rotorRef: React.RefObject<THREE.Group>;
+  bladeGeo: THREE.ExtrudeGeometry;
+  outerTopR?: number;
+  outerBotR?: number;
+  height?: number;
+  hubRadius?: number;
+  barrelColor?: string;
+  lipColor?: string;
+}) {
+  const innerR = outerTopR - 0.04;
+  const halfH = height / 2;
+
+  return (
+    <group position={position}>
+      {/* Base mounting collar */}
+      <mesh position={[0, -halfH + 0.025, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[outerBotR + 0.015, 0.028, 10, 36]} />
+        <meshStandardMaterial color="#475569" metalness={0.84} roughness={0.32} />
+      </mesh>
+
+      {/* Open-ended hollow Venturi outer barrel (openEnded = true -> ZERO top cap Z-fighting!) */}
+      <mesh castShadow receiveShadow>
+        <cylinderGeometry args={[outerTopR, outerBotR, height, 40, 1, true]} />
+        <meshStandardMaterial
+          color={barrelColor}
+          metalness={0.84}
+          roughness={0.28}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+
+      {/* Open-ended inner dark throat liner */}
+      <mesh>
+        <cylinderGeometry args={[innerR, innerR + 0.02, height - 0.02, 36, 1, true]} />
+        <meshStandardMaterial
+          color="#0f172a"
+          metalness={0.45}
+          roughness={0.75}
+          side={THREE.BackSide}
+        />
+      </mesh>
+
+      {/* Deep recessed dark plenum floor well below the rotor */}
+      <mesh position={[0, -halfH + 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[innerR + 0.01, 32]} />
+        <meshStandardMaterial color="#070b12" metalness={0.2} roughness={0.95} />
+      </mesh>
+
+      {/* Rolled sheet-metal bellmouth discharge lip (hollow torus, no flat cap) */}
+      <mesh position={[0, halfH, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[outerTopR, 0.03, 14, 40]} />
+        <meshStandardMaterial color={lipColor} metalness={0.88} roughness={0.22} />
+      </mesh>
+
+      {/* Submerged electric fan drive motor housing beneath the hub */}
+      <mesh position={[0, -0.07, 0]}>
+        <cylinderGeometry args={[hubRadius * 0.88, hubRadius * 0.94, 0.22, 20]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.78} roughness={0.38} />
+      </mesh>
+
+      {/* Precision 5-Blade Swept Airfoil Axial Rotor (spinning inside the open throat) */}
+      <group ref={rotorRef} position={[0, 0.05, 0]}>
+        {/* Machined aluminum hub */}
+        <mesh castShadow>
+          <cylinderGeometry args={[hubRadius, hubRadius * 1.04, 0.09, 24]} />
+          <meshStandardMaterial color="#94a3b8" metalness={0.88} roughness={0.24} />
+        </mesh>
+        {/* Aerodynamic center spinner nose-cone */}
+        <mesh position={[0, 0.06, 0]}>
+          <cylinderGeometry args={[hubRadius * 0.55, hubRadius * 0.96, 0.04, 24]} />
+          <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
+        </mesh>
+        {/* 5 individually pitched airfoil blades (pitched cleanly around their radial X axis) */}
+        {[0, 1, 2, 3, 4].map((b) => (
+          <group key={b} rotation={[0, b * ((Math.PI * 2) / 5), 0]}>
+            <mesh geometry={bladeGeo} rotation={[0.42, 0, 0]} castShadow>
+              <meshStandardMaterial color="#64748b" metalness={0.76} roughness={0.28} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+
+      {/* Industrial Concentric Wire Fan Safety Guard Grille (cleanly above the rim) */}
+      <group position={[0, halfH + 0.025, 0]}>
+        {[0.28, 0.54, 0.78].map((frac, ri) => (
+          <mesh key={`ring-${ri}`} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[innerR * frac, 0.008, 8, 36]} />
+            <meshStandardMaterial color="#475569" metalness={0.85} roughness={0.32} />
+          </mesh>
+        ))}
+        {[0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4].map((ang, si) => (
+          <mesh key={`rib-${si}`} rotation={[0, ang, 0]}>
+            <boxGeometry args={[innerR * 2, 0.012, 0.012]} />
+            <meshStandardMaterial color="#475569" metalness={0.85} roughness={0.32} />
+          </mesh>
+        ))}
+        <mesh>
+          <cylinderGeometry args={[0.075, 0.075, 0.018, 16]} />
+          <meshStandardMaterial color="#334155" metalness={0.85} roughness={0.3} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
 export function EvapCondenser({
   asset,
   lens,
@@ -30,6 +185,8 @@ export function EvapCondenser({
   const fan1Ref = useRef<THREE.Group>(null);
   const fan2Ref = useRef<THREE.Group>(null);
   const mistRef = useRef<THREE.Group>(null);
+  const evapBladeGeo = useMemo(() => createAirfoilBladeGeometry(0.16, 0.70), []);
+  const gcBladeGeo = useMemo(() => createAirfoilBladeGeometry(0.14, 0.63), []);
 
   const mistTex = useMemo(() => {
     const c = document.createElement('canvas');
@@ -167,49 +324,20 @@ export function EvapCondenser({
       <BoltedFlange position={[-sx / 2 - 0.24, 1.85, -0.32]} rotation={[0, Math.PI / 2, 0]} radius={0.12} />
       <DialPressureGauge position={[-sx / 2 - 0.1, 2.05, -0.32]} rotation={[0, -Math.PI / 2, 0]} scale={0.85} />
 
-      {/* Dual Galvanized Venturi Fan Stacks + Flared Lip + Dark-Anodized Airfoil Rotors */}
+      {/* Dual Galvanized Open-Ended Venturi Fan Stacks + 5-Blade Swept Airfoil Rotors + Wire Guard */}
       {[-0.92, 0.92].map((ox, idx) => (
-        <group key={ox} position={[ox, 2.78, 0]}>
-          {/* Base mounting flange ring */}
-          <mesh position={[0, -0.18, 0]}>
-            <cylinderGeometry args={[0.84, 0.86, 0.06, 28]} />
-            <meshStandardMaterial color="#475569" metalness={0.84} roughness={0.3} />
-          </mesh>
-          {/* Main Venturi barrel */}
-          <mesh castShadow>
-            <cylinderGeometry args={[0.78, 0.82, 0.44, 28]} />
-            <meshStandardMaterial color="#334155" metalness={0.84} roughness={0.28} />
-          </mesh>
-          {/* Flared upper discharge lip */}
-          <mesh position={[0, 0.22, 0]}>
-            <cylinderGeometry args={[0.83, 0.78, 0.06, 28]} />
-            <meshStandardMaterial color="#64748b" metalness={0.86} roughness={0.25} />
-          </mesh>
-          {/* Dark recessed fan throat */}
-          <mesh position={[0, 0.06, 0]}>
-            <cylinderGeometry args={[0.71, 0.71, 0.38, 24]} />
-            <meshStandardMaterial color="#0b0f17" metalness={0.3} roughness={0.85} />
-          </mesh>
-          {/* Subtle gunmetal cross-struts (replaces bright white cartoon target rings) */}
-          {[0, Math.PI / 2].map((ang, si) => (
-            <mesh key={`st-${si}`} position={[0, 0.24, 0]} rotation={[0, ang, 0]}>
-              <boxGeometry args={[1.44, 0.018, 0.025]} />
-              <meshStandardMaterial color="#475569" metalness={0.86} roughness={0.3} />
-            </mesh>
-          ))}
-          <group ref={idx === 0 ? fan1Ref : fan2Ref} position={[0, 0.16, 0]}>
-            <mesh>
-              <cylinderGeometry args={[0.16, 0.17, 0.12, 18]} />
-              <meshStandardMaterial color="#94a3b8" metalness={0.9} roughness={0.22} />
-            </mesh>
-            {[0, 1, 2, 3, 4].map((b) => (
-              <mesh key={b} rotation={[0.26, b * ((Math.PI * 2) / 5), 0]}>
-                <boxGeometry args={[1.28, 0.026, 0.16]} />
-                <meshStandardMaterial color="#64748b" metalness={0.78} roughness={0.28} />
-              </mesh>
-            ))}
-          </group>
-        </group>
+        <AxialFanStack
+          key={ox}
+          position={[ox, 2.78, 0]}
+          rotorRef={idx === 0 ? fan1Ref : fan2Ref}
+          bladeGeo={evapBladeGeo}
+          outerTopR={0.78}
+          outerBotR={0.82}
+          height={0.44}
+          hubRadius={0.17}
+          barrelColor="#334155"
+          lipColor="#64748b"
+        />
       ))}
 
       {/* Soft Feathered Evaporative Vapor Mist Plumes (no sphere bubbles!) */}
@@ -263,30 +391,20 @@ export function EvapCondenser({
           <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.18} />
         </mesh>
       ))}
-      {/* Twin Low-Profile EC Axial Fan Rings */}
+      {/* Twin Low-Profile Open-Ended EC Axial Fan Stacks + Swept Airfoil Rotors */}
       {[-0.92, 0.92].map((ox, idx) => (
-        <group key={ox} position={[ox, 2.42, 0]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[0.72, 0.76, 0.28, 26]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.82} roughness={0.3} />
-          </mesh>
-          <mesh position={[0, 0.04, 0]}>
-            <cylinderGeometry args={[0.66, 0.66, 0.24, 22]} />
-            <meshStandardMaterial color="#0b0f17" roughness={0.85} />
-          </mesh>
-          <group ref={idx === 0 ? fan1Ref : fan2Ref} position={[0, 0.12, 0]}>
-            <mesh>
-              <cylinderGeometry args={[0.14, 0.14, 0.1, 16]} />
-              <meshStandardMaterial color="#94a3b8" metalness={0.9} roughness={0.22} />
-            </mesh>
-            {[0, 1, 2, 3, 4].map((b) => (
-              <mesh key={b} rotation={[0.24, b * ((Math.PI * 2) / 5), 0]}>
-                <boxGeometry args={[1.18, 0.024, 0.14]} />
-                <meshStandardMaterial color="#64748b" metalness={0.8} roughness={0.26} />
-              </mesh>
-            ))}
-          </group>
-        </group>
+        <AxialFanStack
+          key={ox}
+          position={[ox, 2.42, 0]}
+          rotorRef={idx === 0 ? fan1Ref : fan2Ref}
+          bladeGeo={gcBladeGeo}
+          outerTopR={0.71}
+          outerBotR={0.75}
+          height={0.30}
+          hubRadius={0.14}
+          barrelColor="#1e293b"
+          lipColor="#475569"
+        />
       ))}
     </group>
   );

@@ -443,7 +443,7 @@ export function ConstructorWorkspace() {
   const catalogContent = (
     <div className="flex flex-col h-full min-h-0">
       {/* Category Filter Pills */}
-      <div className="px-2.5 pt-2 pb-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
+      <div className="px-2.5 pt-2 pb-1.5 flex flex-wrap items-center gap-1 shrink-0">
         {(
           [
             ['all', 'Todos'],
@@ -456,7 +456,7 @@ export function ConstructorWorkspace() {
             key={id}
             type="button"
             onClick={() => setCatalogFilter(id)}
-            className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium whitespace-nowrap border transition ${
+            className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium whitespace-nowrap border transition focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-400/70 ${
               catalogFilter === id
                 ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
                 : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
