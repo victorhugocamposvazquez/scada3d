@@ -908,7 +908,7 @@ export function InspectorPanel() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
-                  Optimizador Térmico (Gradiox)
+                  Centiox Ahorro (Motor Térmico)
                 </span>
                 <span className="font-mono text-xs font-bold text-emerald-200">COP {cop.toFixed(2)}</span>
               </div>

@@ -71,8 +71,8 @@ export function TopBar() {
           <Cpu className="w-4 h-4 text-sky-400" />
         </div>
         <div className="leading-tight truncate hidden sm:block">
-          <div className="text-xs sm:text-sm font-semibold tracking-tight text-white">
-            SCADA 3D
+          <div className="text-xs sm:text-sm font-bold tracking-tight text-white">
+            CENTIOX
           </div>
         </div>
 

@@ -171,7 +171,7 @@ function createDefaultDemoProject(): PlantProject {
   return {
     id: 'demo-nh3-co2',
     name: 'Planta Demo NH₃ / CO₂',
-    client: 'SCADA 3D Referencia',
+    client: 'Centiox Referencia',
     location: 'Nave Industrial Modelo',
     systemType: 'NH₃ / CO₂ Cascada',
     isDemo: true,
