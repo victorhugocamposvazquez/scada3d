@@ -8,7 +8,6 @@ import {
   Radio,
   ShieldCheck,
   Sliders,
-  Sparkles,
   Zap
 } from 'lucide-react';
 import { usePlantStore } from '../store/usePlantStore';
@@ -216,9 +215,13 @@ export function OptimizationWorkspace() {
         <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0d1422] p-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-semibold text-emerald-300">
-                <Sparkles className="w-3.5 h-3.5" />
-                Centiox Ahorro · Motor Térmico & Tarifario
+              <span className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/40 text-[11px] font-semibold text-indigo-200">
+                <img
+                  src="/brand/centiox-icon.png"
+                  alt=""
+                  className="w-4 h-4 rounded-full select-none"
+                />
+                Centiox Ahorro · Motor Térmico &amp; Tarifario
               </span>
               <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10.5px] font-mono text-amber-200">
                 {tariff.isDefault ? 'Simulado · Tarifa de partida' : 'Simulado · Tarifa personalizada'}
