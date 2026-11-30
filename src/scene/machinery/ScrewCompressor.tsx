@@ -82,7 +82,13 @@ export function ScrewCompressor({
           : '#475569';
 
   const ringColor =
-    asset.status === 'error' ? '#ef4444' : asset.status === 'warn' ? '#f59e0b' : '#38bdf8';
+    asset.controlMode === 'loto'
+      ? '#e879f9'
+      : asset.status === 'error'
+        ? '#ef4444'
+        : asset.status === 'warn' || asset.controlMode === 'manual'
+          ? '#f59e0b'
+          : '#38bdf8';
 
   const needleAngle = -1.2 + Math.min(1, Math.max(0, asset.dischargeBar / 18)) * 2.4;
 
@@ -418,7 +424,7 @@ export function ScrewCompressor({
       }}
     >
       {/* Glowing Floor Footprint Ring when Selected / Hovered / Alarm */}
-      {(isSelected || isHovered || asset.status !== 'ok') && (
+      {(isSelected || isHovered || asset.status !== 'ok' || asset.controlMode === 'loto' || asset.controlMode === 'manual') && (
         <group position={[0, 0.025, 0]}>
           <mesh position={[0, 0, -1.1]}>
             <boxGeometry args={[3.78, 0.02, 0.04]} />

@@ -73,7 +73,13 @@ export function EvapCondenser({
         : '#c2ccd6';
 
   const ringColor =
-    asset.status === 'error' ? '#ef4444' : asset.status === 'warn' ? '#f59e0b' : '#38bdf8';
+    asset.controlMode === 'loto'
+      ? '#e879f9'
+      : asset.status === 'error'
+        ? '#ef4444'
+        : asset.status === 'warn' || asset.controlMode === 'manual'
+          ? '#f59e0b'
+          : '#38bdf8';
 
   const [sx, , sz] = asset.size;
 
@@ -303,7 +309,7 @@ export function EvapCondenser({
         document.body.style.cursor = 'auto';
       }}
     >
-      {(isSelected || isHovered || asset.status !== 'ok') && (
+      {(isSelected || isHovered || asset.status !== 'ok' || asset.controlMode === 'loto' || asset.controlMode === 'manual') && (
         <mesh position={[0, 0.02, 0]}>
           <boxGeometry args={[sx + 0.3, 0.03, sz + 0.3]} />
           <meshStandardMaterial

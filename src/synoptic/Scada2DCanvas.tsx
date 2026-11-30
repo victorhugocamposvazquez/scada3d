@@ -1126,6 +1126,23 @@ export function Scada2DCanvas() {
             }
           });
 
+          dynHits.forEach((h) => {
+            const a = assetMap[h.id];
+            if (!a || !a.controlMode || a.controlMode === 'auto') return;
+            const isLoto = a.controlMode === 'loto';
+            const lbl = isLoto ? 'LOTO' : 'MAN';
+            ctx.save();
+            ctx.fillStyle = isLoto ? '#a21caf' : '#d97706';
+            ctx.beginPath();
+            ctx.roundRect(h.x + h.w - 42, h.y + 4, 38, 15, 4);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '700 9px ui-monospace, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(lbl, h.x + h.w - 23, h.y + 14.5);
+            ctx.restore();
+          });
+
           ctx.restore();
           hitBoxesRef.current = dynHits;
           rafId = requestAnimationFrame(render);
@@ -1513,6 +1530,23 @@ export function Scada2DCanvas() {
           drawPrecisionGauge(812, 114, state.highPressureBar, 0, 20, 14.5, 'b', isa101);
           drawPrecisionGauge(490, 224, state.lowPressureBar, 0, 6, 4.2, 'b', isa101);
         }
+
+        hits.forEach((h) => {
+          const a = assetMap[h.id];
+          if (!a || !a.controlMode || a.controlMode === 'auto') return;
+          const isLoto = a.controlMode === 'loto';
+          const lbl = isLoto ? 'LOTO' : 'MAN';
+          ctx.save();
+          ctx.fillStyle = isLoto ? '#a21caf' : '#d97706';
+          ctx.beginPath();
+          ctx.roundRect(h.x + h.w - 42, h.y + 4, 38, 15, 4);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '700 9px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(lbl, h.x + h.w - 23, h.y + 14.5);
+          ctx.restore();
+        });
 
         ctx.restore();
         hitBoxesRef.current = hits;
