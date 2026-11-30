@@ -1,14 +1,13 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
-  Building2,
+  Copy,
   Download,
   Eye,
   EyeOff,
-  FolderPlus,
   GitBranch,
   Info,
-  MapPin,
+  MoreHorizontal,
   Move,
   Plus,
   RotateCcw,
@@ -16,11 +15,11 @@ import {
   Upload,
   X
 } from 'lucide-react';
+import { PIPES_3D } from '../data/defaultPlant';
 import { getGuideForAsset } from '../data/engineeringKnowledge';
 import { PlantScene3D } from '../scene/PlantScene3D';
 import { usePlantStore } from '../store/usePlantStore';
-import type { AssetType, CoolingSystemType, PipeKind, PlantAsset } from '../types/scada';
-import { AssetPreview3D } from './AssetPreview3D';
+import type { AssetType, PipeKind, PlantAsset } from '../types/scada';
 
 interface CatalogItem {
   kind: AssetType;
@@ -82,16 +81,9 @@ const CATALOG: CatalogItem[] = [
 
 const PIPE_KINDS: { kind: PipeKind; label: string; color: string }[] = [
   { kind: 'suction', label: 'Aspiración', color: '#3b82f6' },
-  { kind: 'hot', label: 'Descarga Alta', color: '#ef4444' },
+  { kind: 'hot', label: 'Descarga', color: '#ef4444' },
   { kind: 'liquid', label: 'Líquido', color: '#eab308' },
   { kind: 'cold', label: 'Frío / Glicol', color: '#06b6d4' }
-];
-
-const SYSTEM_TYPES: CoolingSystemType[] = [
-  'NH₃ / CO₂ Cascada',
-  'NH₃ Bombeado',
-  'CO₂ Transcrítico',
-  'Glicol / Salmuera'
 ];
 
 const WORLD_MIN_X = -14;
@@ -121,12 +113,13 @@ function assetBadgeColor(a: PlantAsset): string {
   return '#22d3ee';
 }
 
+function pipeKindColor(kind: PipeKind): string {
+  return PIPE_KINDS.find((k) => k.kind === kind)?.color ?? '#38bdf8';
+}
+
 export function ConstructorWorkspace() {
   const projects = usePlantStore((s) => s.projects);
   const activeProjectId = usePlantStore((s) => s.activeProjectId);
-  const createProject = usePlantStore((s) => s.createProject);
-  const switchProject = usePlantStore((s) => s.switchProject);
-  const deleteProject = usePlantStore((s) => s.deleteProject);
 
   const assets = usePlantStore((s) => s.assets);
   const customPipes = usePlantStore((s) => s.customPipes);
@@ -140,21 +133,17 @@ export function ConstructorWorkspace() {
   const importPlantJson = usePlantStore((s) => s.importPlantJson);
   const resetPlantToDefault = usePlantStore((s) => s.resetPlantToDefault);
   const setEngineeringGuideKey = usePlantStore((s) => s.setEngineeringGuideKey);
-  const setViewMode = usePlantStore((s) => s.setViewMode);
 
   const [tool, setTool] = useState<'move' | 'pipe'>('move');
   const [pipeKind, setPipeKind] = useState<PipeKind>('suction');
   const [pipeSourceId, setPipeSourceId] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [show3DPreview, setShow3DPreview] = useState(true);
-  const [preview3DMode, setPreview3DMode] = useState<'plant' | 'asset'>('plant');
-  const [newProjOpen, setNewProjOpen] = useState(false);
+  const [selectedPipeId, setSelectedPipeId] = useState<string | null>(null);
 
-  const [projName, setProjName] = useState('');
-  const [projClient, setProjClient] = useState('');
-  const [projLocation, setProjLocation] = useState('');
-  const [projSystem, setProjSystem] = useState<CoolingSystemType>('NH₃ / CO₂ Cascada');
-  const [projEmpty, setProjEmpty] = useState(true);
+  const [desktopShow3D, setDesktopShow3D] = useState(true);
+  const [mobileView, setMobileView] = useState<'2d' | '3d'>('2d');
+  const [mobileCatalogOpen, setMobileCatalogOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -170,6 +159,14 @@ export function ConstructorWorkspace() {
     [assets, selectedId]
   );
 
+  const showToast = (msg: string) => setToast(msg);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2800);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
   const clientToSvg = (clientX: number, clientY: number): [number, number] => {
     const svg = svgRef.current;
     if (!svg) return [SVG_W / 2, SVG_H / 2];
@@ -181,17 +178,18 @@ export function ConstructorWorkspace() {
 
   const handleAssetPointerDown = (e: React.PointerEvent, a: PlantAsset) => {
     e.stopPropagation();
+    setSelectedPipeId(null);
+
     if (tool === 'pipe') {
       if (!pipeSourceId) {
         setPipeSourceId(a.id);
         selectAsset(a.id, false, false);
-        setStatusMsg(`Origen: ${a.id} — ahora haz clic en el equipo destino`);
+        showToast(`Origen: ${a.id} → toca el equipo destino`);
       } else if (pipeSourceId === a.id) {
         setPipeSourceId(null);
-        setStatusMsg(null);
       } else {
         addCustomPipe(pipeSourceId, a.id, pipeKind);
-        setStatusMsg(`Tubería ${pipeKind} conectada: ${pipeSourceId} → ${a.id}`);
+        showToast(`Tubería conectada: ${pipeSourceId} → ${a.id}`);
         setPipeSourceId(null);
       }
       return;
@@ -234,10 +232,28 @@ export function ConstructorWorkspace() {
     setTool('move');
     setPipeSourceId(null);
     const id = addAsset(kind, [wx, 0, wz]);
-    setStatusMsg(`Añadido ${id} en (${wx}m, ${wz}m)`);
+    showToast(`Añadido ${id} (${wx} m, ${wz} m)`);
+  };
+
+  const handleAddFromCatalog = (kind: AssetType) => {
+    setTool('move');
+    setPipeSourceId(null);
+    setMobileCatalogOpen(false);
+    setMobileView('2d');
+    const id = addAsset(kind);
+    showToast(`Añadido ${id} al plano y a la escena 3D`);
+  };
+
+  const handleDuplicateSelected = () => {
+    if (!selectedAsset) return;
+    const nx = Math.min(WORLD_MAX_X - 2, selectedAsset.pos[0] + 2);
+    const nz = Math.min(WORLD_MAX_Z - 2, selectedAsset.pos[2] + 1.5);
+    const id = addAsset(selectedAsset.type, [nx, 0, nz]);
+    showToast(`Duplicado como ${id}`);
   };
 
   const handleExportJson = () => {
+    setMoreMenuOpen(false);
     const payload = JSON.stringify({ project: activeProject, assets, customPipes }, null, 2);
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -246,300 +262,268 @@ export function ConstructorWorkspace() {
     a.download = `${activeProject.name.toLowerCase().replace(/\s+/g, '-')}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setStatusMsg('Instalación exportada a JSON');
+    showToast('Instalación exportada a JSON');
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setMoreMenuOpen(false);
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       const res = importPlantJson(String(reader.result ?? ''));
-      setStatusMsg(res.ok ? 'Instalación importada correctamente' : `Error: ${res.error}`);
+      showToast(res.ok ? 'Instalación importada' : `Error: ${res.error}`);
     };
     reader.readAsText(file);
     e.target.value = '';
   };
 
-  const handleCreateProject = (e: React.FormEvent) => {
-    e.preventDefault();
-    createProject({
-      name: projName || 'Nueva Planta Industrial',
-      client: projClient || 'Cliente Industrial',
-      location: projLocation || 'Sin ubicación',
-      systemType: projSystem,
-      empty: projEmpty
-    });
-    setProjName('');
-    setProjClient('');
-    setProjLocation('');
-    setNewProjOpen(false);
-    setTool('move');
-    setPipeSourceId(null);
-    setStatusMsg(
-      projEmpty
-        ? 'Nueva instalación vacía creada — añade o arrastra equipos desde el catálogo'
-        : 'Nueva instalación creada con plantilla base'
-    );
-  };
-
   const pxPerMeterX = SVG_W / (WORLD_MAX_X - WORLD_MIN_X);
   const pxPerMeterZ = SVG_H / (WORLD_MAX_Z - WORLD_MIN_Z);
 
+  const catalogList = (
+    <div className="space-y-2">
+      {CATALOG.map((item) => (
+        <div
+          key={item.kind}
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.setData('application/scada-asset-kind', item.kind);
+          }}
+          className="rounded-xl border border-slate-800 bg-slate-900/75 p-2.5 hover:border-sky-500/50 transition cursor-grab active:cursor-grabbing"
+        >
+          <div className="flex items-start justify-between gap-1.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: item.color }}
+                />
+                <span className="text-xs font-semibold text-slate-100 truncate">
+                  {item.title}
+                </span>
+              </div>
+              <div className="text-[10.5px] text-slate-400 mt-0.5 truncate">{item.subtitle}</div>
+            </div>
+            <button
+              type="button"
+              draggable={false}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setEngineeringGuideKey(item.guideKey);
+              }}
+              className="p-1 rounded-md text-slate-400 hover:text-sky-300 hover:bg-sky-500/10 shrink-0"
+              title="Ver ficha técnica y modelo 3D (ⓘ)"
+            >
+              <Info className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+              {item.badge} · {item.dims}
+            </span>
+            <button
+              type="button"
+              draggable={false}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleAddFromCatalog(item.kind);
+              }}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 text-[11px] font-semibold"
+            >
+              <Plus className="w-3 h-3" />
+              Añadir
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <div className="flex w-full h-full bg-[#090e17] text-slate-100 overflow-hidden">
-      {/* Left Engineering Catalog */}
-      <aside className="w-64 shrink-0 border-r border-slate-800 bg-[#0c121d] flex flex-col overflow-hidden">
+      {/* Desktop Left Catalog (hidden on mobile -> uses bottom sheet drawer instead) */}
+      <aside className="hidden lg:flex w-60 shrink-0 border-r border-slate-800 bg-[#0c121d] flex-col overflow-hidden">
         <div className="px-3 py-2.5 border-b border-slate-800">
           <div className="text-xs font-semibold tracking-wide text-sky-300 uppercase">
-            Catálogo Constructor
+            Catálogo
           </div>
           <div className="text-[11px] text-slate-400">
-            Clic en + Añadir o arrastra al plano
+            Arrastra al plano o pulsa + Añadir
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
-          {CATALOG.map((item) => (
-            <div
-              key={item.kind}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData('application/scada-asset-kind', item.kind);
-              }}
-              className="group rounded-xl border border-slate-800 bg-slate-900/70 p-2.5 hover:border-sky-500/50 transition cursor-grab active:cursor-grabbing"
-            >
-              <div className="flex items-start justify-between gap-1.5">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    <span className="text-xs font-semibold text-slate-100 truncate">
-                      {item.title}
-                    </span>
-                  </div>
-                  <div className="text-[10.5px] text-slate-400 mt-0.5 truncate">{item.subtitle}</div>
-                </div>
-                <button
-                  type="button"
-                  draggable={false}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEngineeringGuideKey(item.guideKey);
-                  }}
-                  className="p-1 rounded-md text-slate-400 hover:text-sky-300 hover:bg-sky-500/10 shrink-0"
-                  title="Ver ficha técnica y modelo 3D (ⓘ)"
-                >
-                  <Info className="w-3.5 h-3.5" />
-                </button>
-              </div>
+        <div className="flex-1 overflow-y-auto p-2.5">{catalogList}</div>
 
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                  {item.badge} · {item.dims}
-                </span>
-                <button
-                  type="button"
-                  draggable={false}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setTool('move');
-                    setPipeSourceId(null);
-                    const id = addAsset(item.kind);
-                    setStatusMsg(`Añadido ${id} al plano y a la vista 3D`);
-                  }}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 text-[11px] font-medium"
-                >
-                  <Plus className="w-3 h-3" />
-                  Añadir
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="p-2.5 border-t border-slate-800 text-[11px] text-slate-400 space-y-1">
-          <div className="flex justify-between">
-            <span>Equipos en planta:</span>
-            <strong className="text-slate-200 font-mono">{assets.length}</strong>
-          </div>
-          <div className="flex justify-between">
-            <span>Tuberías conectadas:</span>
-            <strong className="text-slate-200 font-mono">{customPipes.length}</strong>
-          </div>
+        <div className="px-3 py-2 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
+          <span>
+            <strong className="text-slate-200 font-mono">{assets.length}</strong> equipos
+          </span>
+          <span>
+            <strong className="text-slate-200 font-mono">{customPipes.length}</strong> tuberías
+          </span>
         </div>
       </aside>
 
-      {/* Center Flow Bar + Canvas + Live 3D Split */}
+      {/* Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-
-        {/* Guided 4-Step Flow Indicator */}
-        <div className="shrink-0 px-3 py-1.5 border-b border-slate-800/80 bg-[#090f1a] flex flex-wrap items-center gap-2 text-[11px]">
-          <button
-            type="button"
-            onClick={() => setNewProjOpen(true)}
-            className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800/90 text-slate-200 hover:text-white border border-slate-700"
-          >
-            <span className="w-4 h-4 rounded-full bg-sky-500/25 text-sky-300 font-bold flex items-center justify-center text-[10px]">
-              1
-            </span>
-            Instalación
-          </button>
-          <span className="text-slate-600">→</span>
-          <button
-            type="button"
-            onClick={() => {
-              setTool('move');
-              setPipeSourceId(null);
-            }}
-            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border ${
-              tool === 'move'
-                ? 'bg-sky-500/15 border-sky-400/50 text-sky-200 font-semibold'
-                : 'bg-slate-800/70 border-slate-700 text-slate-300'
-            }`}
-          >
-            <span className="w-4 h-4 rounded-full bg-sky-500/25 text-sky-300 font-bold flex items-center justify-center text-[10px]">
-              2
-            </span>
-            Colocar equipos ({assets.length})
-          </button>
-          <span className="text-slate-600">→</span>
-          <button
-            type="button"
-            onClick={() => {
-              setTool('pipe');
-              setPipeSourceId(null);
-            }}
-            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border ${
-              tool === 'pipe'
-                ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 font-semibold'
-                : 'bg-slate-800/70 border-slate-700 text-slate-300'
-            }`}
-          >
-            <span className="w-4 h-4 rounded-full bg-amber-500/25 text-amber-300 font-bold flex items-center justify-center text-[10px]">
-              3
-            </span>
-            Conectar tuberías ({customPipes.length})
-          </button>
-          <span className="text-slate-600">→</span>
-          <button
-            type="button"
-            onClick={() => setViewMode('3d')}
-            className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 font-semibold"
-          >
-            <span className="w-4 h-4 rounded-full bg-emerald-500/30 text-emerald-200 font-bold flex items-center justify-center text-[10px]">
-              4
-            </span>
-            Abrir SCADA 3D
-          </button>
-        </div>
-
-        {/* Main Toolbar (never breaks or clips!) */}
-        <div className="shrink-0 px-3 py-1.5 border-b border-slate-800 bg-[#0b101a] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+        {/* Single Clean Top Toolbar */}
+        <div className="shrink-0 h-11 px-2.5 sm:px-3 border-b border-slate-800 bg-[#0b101a] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {/* Mobile Add Equipment Button */}
             <button
               type="button"
-              onClick={() => {
-                setTool('move');
-                setPipeSourceId(null);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border ${
-                tool === 'move'
-                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-                  : 'border-slate-700 text-slate-400 hover:text-slate-200'
-              }`}
+              onClick={() => setMobileCatalogOpen(true)}
+              className="lg:hidden flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold shrink-0"
             >
-              <Move className="w-3.5 h-3.5" />
-              Mover / Editar
+              <Plus className="w-3.5 h-3.5" />
+              Equipo
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                const next = tool === 'pipe' ? 'move' : 'pipe';
-                setTool(next);
-                setPipeSourceId(null);
-                setStatusMsg(
-                  next === 'pipe'
-                    ? 'Modo tubería: haz clic en equipo origen y luego en destino'
-                    : null
-                );
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border ${
-                tool === 'pipe'
-                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                  : 'border-slate-700 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <GitBranch className="w-3.5 h-3.5" />
-              Conectar Tubería
-            </button>
+            {/* Tool Segmented Switch: Mover | Tuberías */}
+            <div className="flex items-center bg-slate-900 p-0.5 rounded-lg border border-slate-700/70">
+              <button
+                type="button"
+                onClick={() => {
+                  setTool('move');
+                  setPipeSourceId(null);
+                  setMobileView('2d');
+                }}
+                className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium transition ${
+                  tool === 'move'
+                    ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                <Move className="w-3.5 h-3.5" />
+                <span>Mover</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTool('pipe');
+                  setPipeSourceId(null);
+                  setMobileView('2d');
+                }}
+                className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium transition ${
+                  tool === 'pipe'
+                    ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                <span>Tuberías</span>
+              </button>
+            </div>
+
+            {activeProject.isDemo && (
+              <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-[10.5px] text-slate-300">
+                Plantilla Demo
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {/* Mobile 2D / 3D Switch */}
             <button
               type="button"
-              onClick={() => setShow3DPreview((v) => !v)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
-                show3DPreview
+              onClick={() => setMobileView((v) => (v === '2d' ? '3d' : '2d'))}
+              className={`lg:hidden flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold ${
+                mobileView === '3d'
+                  ? 'bg-sky-500/25 border-sky-400/50 text-sky-200'
+                  : 'border-slate-700 text-slate-200 bg-slate-900'
+              }`}
+            >
+              <Box className="w-3.5 h-3.5" />
+              {mobileView === '3d' ? 'Plano 2D' : 'Ver 3D'}
+            </button>
+
+            {/* Desktop Split 3D Toggle */}
+            <button
+              type="button"
+              onClick={() => setDesktopShow3D((v) => !v)}
+              className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium ${
+                desktopShow3D
                   ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
                   : 'border-slate-700 text-slate-300 hover:text-white'
               }`}
             >
-              {show3DPreview ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              Vista 3D en vivo
+              {desktopShow3D ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              Vista 3D
             </button>
-            <button
-              type="button"
-              onClick={handleExportJson}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:text-white"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Exportar
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:text-white"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Importar
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json"
-              onChange={handleImportJson}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                resetPlantToDefault();
-                setStatusMsg(
-                  activeProject.isDemo
-                    ? 'Planta demo restaurada'
-                    : 'Instalación vaciada'
-                );
-              }}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:text-amber-300"
-              title={activeProject.isDemo ? 'Restaurar planta demo' : 'Vaciar instalación'}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              {activeProject.isDemo ? 'Reset' : 'Vaciar'}
-            </button>
+
+            {/* Overflow Menu for secondary file/reset actions */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen((o) => !o)}
+                className="p-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                title="Más acciones (Exportar, Importar, Vaciar)"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+
+              {moreMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setMoreMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-1.5 w-48 rounded-xl border border-slate-700 bg-[#0e1624] shadow-2xl p-1.5 z-40 text-xs space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={handleExportJson}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-slate-200 hover:bg-slate-800 text-left"
+                    >
+                      <Download className="w-3.5 h-3.5 text-sky-400" />
+                      Exportar JSON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-slate-200 hover:bg-slate-800 text-left"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-sky-400" />
+                      Importar JSON
+                    </button>
+                    <div className="my-1 border-t border-slate-800" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        resetPlantToDefault();
+                        showToast(
+                          activeProject.isDemo
+                            ? 'Planta demo restaurada'
+                            : 'Instalación vaciada'
+                        );
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-amber-300 hover:bg-amber-950/40 text-left"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {activeProject.isDemo ? 'Restaurar demo' : 'Vaciar instalación'}
+                    </button>
+                  </div>
+                </>
+              )}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json"
+                onChange={handleImportJson}
+                className="hidden"
+              />
+            </div>
           </div>
         </div>
 
-        {/* Dedicated Pipe Circuit Sub-bar (never shifts main toolbar!) */}
+        {/* Pipe Circuit Sub-bar (only visible in Tuberías mode) */}
         {tool === 'pipe' && (
           <div className="shrink-0 px-3 py-1.5 border-b border-amber-500/30 bg-amber-950/25 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-amber-200 mr-1">Circuito:</span>
+            <div className="flex flex-wrap items-center gap-1">
               {PIPE_KINDS.map((pk) => (
                 <button
                   key={pk.kind}
@@ -547,7 +531,7 @@ export function ConstructorWorkspace() {
                   onClick={() => setPipeKind(pk.kind)}
                   className={`px-2 py-0.5 rounded-md text-[11px] font-medium border ${
                     pipeKind === pk.kind
-                      ? 'bg-slate-900 text-white border-amber-400/60'
+                      ? 'bg-slate-900 text-white border-amber-400/70'
                       : 'border-slate-700/70 text-slate-300 hover:text-white'
                   }`}
                 >
@@ -561,44 +545,40 @@ export function ConstructorWorkspace() {
             </div>
             <span className="text-[11px] text-amber-200/90">
               {pipeSourceId
-                ? `Origen: ${pipeSourceId} → Haz clic en el equipo destino`
-                : '1) Clic en origen · 2) Clic en destino'}
+                ? `Origen: ${pipeSourceId} → Toca destino`
+                : 'Toca equipo origen → destino'}
             </span>
           </div>
         )}
 
-        {/* Status Banner */}
-        {statusMsg && (
-          <div className="shrink-0 px-3 py-1 bg-sky-950/50 border-b border-sky-800/60 text-[11px] text-sky-200 flex items-center justify-between">
-            <span>{statusMsg}</span>
-            <button
-              type="button"
-              onClick={() => setStatusMsg(null)}
-              className="text-sky-400 hover:text-white text-[10px]"
-            >
-              Cerrar
-            </button>
-          </div>
-        )}
+        {/* Canvas + Live 3D Split Area */}
+        <div className="relative flex-1 flex min-h-0 overflow-hidden">
+          {/* Non-shifting Floating Toast */}
+          {toast && (
+            <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-slate-950/90 border border-sky-400/40 text-[11px] font-medium text-sky-200 shadow-xl backdrop-blur-md">
+              {toast}
+            </div>
+          )}
 
-        {/* Split Area: 2D Snapped Grid + Live 3D Preview */}
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* 2D Snapped Grid */}
+          {/* 2D Floorplan Canvas */}
           <div
-            className="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[#070b12]"
+            className={`relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[#070b12] ${
+              mobileView === '3d' ? 'hidden lg:block' : 'block'
+            }`}
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleDropFromCatalog}
+            onClick={() => setSelectedPipeId(null)}
           >
             {assets.length === 0 && (
-              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
-                <div className="rounded-2xl border border-dashed border-sky-500/40 bg-slate-950/85 px-6 py-5 text-center max-w-md backdrop-blur-sm">
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-5">
+                <div className="rounded-2xl border border-dashed border-sky-500/40 bg-slate-950/85 px-5 py-5 text-center max-w-sm backdrop-blur-sm">
                   <Box className="w-8 h-8 text-sky-400 mx-auto mb-2" />
                   <div className="text-sm font-semibold text-white">
-                    Instalación vacía: {activeProject.name}
+                    {activeProject.name}
                   </div>
                   <div className="text-xs text-slate-400 mt-1">
-                    Arrastra equipos desde el catálogo de la izquierda o pulsa{' '}
-                    <strong className="text-sky-300">+ Añadir</strong> para construir tu planta en 2D y 3D al instante.
+                    Añade tu primer equipo desde{' '}
+                    <strong className="text-sky-300">+ Equipo</strong> (o arrastra desde el catálogo) para verlo al instante en 2D y 3D.
                   </div>
                 </div>
               </div>
@@ -607,7 +587,7 @@ export function ConstructorWorkspace() {
             <svg
               ref={svgRef}
               viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-              className="w-full h-full select-none"
+              className="w-full h-full select-none touch-none"
               onPointerMove={handleSvgPointerMove}
               onPointerUp={handleSvgPointerUp}
             >
@@ -646,8 +626,8 @@ export function ConstructorWorkspace() {
                 strokeOpacity={0.22}
                 strokeDasharray="6 4"
               />
-              <text x={56} y={46} fill="#fbbf24" fontSize="12" fontWeight="600" opacity={0.75}>
-                CUBIERTA CONDENSADORES (Z &lt; -4 m)
+              <text x={56} y={46} fill="#fbbf24" fontSize="12" fontWeight="600" opacity={0.7}>
+                CUBIERTA CONDENSADORES
               </text>
 
               <rect
@@ -662,7 +642,7 @@ export function ConstructorWorkspace() {
                 strokeOpacity={0.22}
                 strokeDasharray="6 4"
               />
-              <text x={56} y={252} fill="#38bdf8" fontSize="12" fontWeight="600" opacity={0.75}>
+              <text x={56} y={252} fill="#38bdf8" fontSize="12" fontWeight="600" opacity={0.7}>
                 SALA DE MÁQUINAS
               </text>
 
@@ -678,11 +658,33 @@ export function ConstructorWorkspace() {
                 strokeOpacity={0.22}
                 strokeDasharray="6 4"
               />
-              <text x={596} y={252} fill="#22d3ee" fontSize="12" fontWeight="600" opacity={0.75}>
+              <text x={596} y={252} fill="#22d3ee" fontSize="12" fontWeight="600" opacity={0.7}>
                 ZONA CÁMARAS Y TÚNEL
               </text>
 
-              {/* Custom Constructor Pipes */}
+              {/* Base Demo Pipes Preview (subtle schematic so 2D matches 3D on demo plant) */}
+              {activeProject.isDemo &&
+                PIPES_3D.map((p) => {
+                  const d = p.points
+                    .map(([x, , z], idx) => {
+                      const [sx, sy] = worldToSvg(x, z);
+                      return `${idx === 0 ? 'M' : 'L'} ${sx.toFixed(1)} ${sy.toFixed(1)}`;
+                    })
+                    .join(' ');
+                  return (
+                    <path
+                      key={p.id}
+                      d={d}
+                      fill="none"
+                      stroke={pipeKindColor(p.kind)}
+                      strokeWidth={2.5}
+                      strokeDasharray="6 5"
+                      opacity={0.35}
+                    />
+                  );
+                })}
+
+              {/* Custom Constructor Pipes (tap once to select, then delete via badge) */}
               {customPipes.map((cp) => {
                 const from = assets.find((a) => a.id === cp.fromId);
                 const to = assets.find((a) => a.id === cp.toId);
@@ -690,29 +692,49 @@ export function ConstructorWorkspace() {
                 const [x1, y1] = worldToSvg(from.pos[0], from.pos[2]);
                 const [x2, y2] = worldToSvg(to.pos[0], to.pos[2]);
                 const mx = (x1 + x2) / 2;
-                const color = PIPE_KINDS.find((k) => k.kind === cp.kind)?.color ?? '#38bdf8';
+                const my = (y1 + y2) / 2;
+                const color = pipeKindColor(cp.kind);
+                const isPipeSel = selectedPipeId === cp.id;
                 return (
-                  <g key={cp.id} className="cursor-pointer" onClick={() => removeCustomPipe(cp.id)}>
+                  <g
+                    key={cp.id}
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedPipeId(isPipeSel ? null : cp.id);
+                    }}
+                  >
                     <path
                       d={`M ${x1} ${y1} L ${mx} ${y1} L ${mx} ${y2} L ${x2} ${y2}`}
                       fill="none"
                       stroke={color}
-                      strokeWidth={4}
+                      strokeWidth={isPipeSel ? 6 : 4}
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      opacity={0.85}
+                      opacity={isPipeSel ? 1 : 0.85}
                     />
-                    <circle cx={mx} cy={(y1 + y2) / 2} r={8} fill="#0f172a" stroke={color} strokeWidth={2} />
-                    <text
-                      x={mx}
-                      y={(y1 + y2) / 2 + 3.5}
-                      textAnchor="middle"
-                      fill="#f8fafc"
-                      fontSize="10"
-                      fontWeight="700"
-                    >
-                      ×
-                    </text>
+                    {isPipeSel && (
+                      <g
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeCustomPipe(cp.id);
+                          setSelectedPipeId(null);
+                          showToast('Tubería eliminada');
+                        }}
+                      >
+                        <circle cx={mx} cy={my} r={12} fill="#991b1b" stroke="#fecaca" strokeWidth={2} />
+                        <text
+                          x={mx}
+                          y={my + 4}
+                          textAnchor="middle"
+                          fill="#ffffff"
+                          fontSize="13"
+                          fontWeight="700"
+                        >
+                          ×
+                        </text>
+                      </g>
+                    )}
                   </g>
                 );
               })}
@@ -720,8 +742,8 @@ export function ConstructorWorkspace() {
               {/* Plant Assets */}
               {assets.map((a) => {
                 const [cx, cy] = worldToSvg(a.pos[0], a.pos[2]);
-                const rw = Math.max(46, a.size[0] * pxPerMeterX);
-                const rh = Math.max(36, a.size[2] * pxPerMeterZ);
+                const rw = Math.max(54, a.size[0] * pxPerMeterX);
+                const rh = Math.max(40, a.size[2] * pxPerMeterZ);
                 const isSel = a.id === selectedId;
                 const isPipeSrc = a.id === pipeSourceId;
                 const color = assetBadgeColor(a);
@@ -738,15 +760,15 @@ export function ConstructorWorkspace() {
                       height={rh}
                       rx={8}
                       fill="#0f172a"
-                      fillOpacity={0.92}
+                      fillOpacity={0.93}
                       stroke={isPipeSrc ? '#fbbf24' : isSel ? '#38bdf8' : color}
-                      strokeWidth={isSel || isPipeSrc ? 2.8 : 1.5}
+                      strokeWidth={isSel || isPipeSrc ? 3 : 1.5}
                     />
-                    <rect width={rw} height={5} rx={2} fill={color} opacity={0.9} />
-                    <text x={8} y={21} fill="#f8fafc" fontSize="12" fontWeight="700">
+                    <rect width={rw} height={5} rx={2} fill={color} opacity={0.95} />
+                    <text x={8} y={22} fill="#f8fafc" fontSize="13" fontWeight="700">
                       {a.id}
                     </text>
-                    <text x={8} y={34} fill="#94a3b8" fontSize="9.5">
+                    <text x={8} y={36} fill="#94a3b8" fontSize="10">
                       {a.pos[0].toFixed(1)}m, {a.pos[2].toFixed(1)}m
                     </text>
                   </g>
@@ -755,219 +777,134 @@ export function ConstructorWorkspace() {
             </svg>
           </div>
 
-          {/* Live 3D Preview Pane */}
-          {show3DPreview && (
-            <div className="hidden lg:flex w-[42%] max-w-[480px] shrink-0 border-l border-slate-800 bg-[#080d16] flex-col min-h-0">
-              <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-sky-300">Vista 3D en vivo</span>
-                <div className="flex items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setPreview3DMode('plant')}
-                    className={`px-2 py-0.5 rounded text-[10.5px] ${
-                      preview3DMode === 'plant'
-                        ? 'bg-sky-500/25 text-sky-200'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Planta 3D
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreview3DMode('asset')}
-                    className={`px-2 py-0.5 rounded text-[10.5px] ${
-                      preview3DMode === 'asset'
-                        ? 'bg-sky-500/25 text-sky-200'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Equipo 3D
-                  </button>
-                </div>
+          {/* Live 3D View (Split pane on desktop, full viewport on mobile when toggled) */}
+          {(desktopShow3D || mobileView === '3d') && (
+            <div
+              className={`${
+                mobileView === '3d'
+                  ? 'flex w-full'
+                  : desktopShow3D
+                    ? 'hidden lg:flex w-[42%] max-w-[480px] border-l border-slate-800'
+                    : 'hidden'
+              } shrink-0 bg-[#080d16] flex-col min-h-0`}
+            >
+              <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+                <span className="font-semibold text-sky-300">Planta 3D en vivo</span>
+                <span>Arrastra para rotar · Doble clic acerca</span>
               </div>
-              <div className="flex-1 min-h-0 p-2">
-                {preview3DMode === 'plant' ? (
-                  <div className="w-full h-full rounded-xl overflow-hidden border border-slate-800">
-                    <PlantScene3D hideHud />
-                  </div>
-                ) : selectedAsset ? (
-                  <AssetPreview3D kind={selectedAsset.type} heightClass="h-full" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-xs text-slate-500">
-                    Selecciona o añade un equipo para verlo en 3D
-                  </div>
-                )}
+              <div className="flex-1 min-h-0">
+                <PlantScene3D hideHud />
               </div>
             </div>
           )}
         </div>
 
-        {/* Bottom Selected Asset Layout Bar */}
+        {/* Clean Bottom Bar for Selected Asset */}
         {selectedAsset && (
-          <div className="shrink-0 px-3 py-2 border-t border-slate-800 bg-[#0c121d] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono font-bold text-sky-300">{selectedAsset.id}</span>
+          <div className="shrink-0 px-2.5 sm:px-3 py-2 border-t border-slate-800 bg-[#0c121d] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-mono font-bold text-sky-300 shrink-0">{selectedAsset.id}</span>
               <input
                 type="text"
                 value={selectedAsset.name}
                 onChange={(e) => updateAssetLayout(selectedAsset.id, { name: e.target.value })}
-                className="px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 text-xs w-44"
+                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-xs w-36 sm:w-48 min-w-0"
               />
-              <label className="flex items-center gap-1 text-slate-400">
-                X:
-                <input
-                  type="number"
-                  step={0.5}
-                  value={selectedAsset.pos[0]}
-                  onChange={(e) =>
-                    updateAssetLayout(selectedAsset.id, {
-                      pos: [Number(e.target.value), selectedAsset.pos[1], selectedAsset.pos[2]]
-                    })
-                  }
-                  className="w-16 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 font-mono text-xs"
-                />
-              </label>
-              <label className="flex items-center gap-1 text-slate-400">
-                Z:
-                <input
-                  type="number"
-                  step={0.5}
-                  value={selectedAsset.pos[2]}
-                  onChange={(e) =>
-                    updateAssetLayout(selectedAsset.id, {
-                      pos: [selectedAsset.pos[0], selectedAsset.pos[1], Number(e.target.value)]
-                    })
-                  }
-                  className="w-16 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 font-mono text-xs"
-                />
-              </label>
+              <div className="hidden sm:flex items-center gap-1.5">
+                <label className="flex items-center gap-1 text-slate-400">
+                  X
+                  <input
+                    type="number"
+                    step={0.5}
+                    value={selectedAsset.pos[0]}
+                    onChange={(e) =>
+                      updateAssetLayout(selectedAsset.id, {
+                        pos: [Number(e.target.value), selectedAsset.pos[1], selectedAsset.pos[2]]
+                      })
+                    }
+                    className="w-14 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 font-mono text-xs"
+                  />
+                </label>
+                <label className="flex items-center gap-1 text-slate-400">
+                  Z
+                  <input
+                    type="number"
+                    step={0.5}
+                    value={selectedAsset.pos[2]}
+                    onChange={(e) =>
+                      updateAssetLayout(selectedAsset.id, {
+                        pos: [selectedAsset.pos[0], selectedAsset.pos[1], Number(e.target.value)]
+                      })
+                    }
+                    className="w-14 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 font-mono text-xs"
+                  />
+                </label>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleDuplicateSelected}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-700 text-slate-300 hover:text-white"
+                title="Duplicar equipo"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Duplicar</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setEngineeringGuideKey(getGuideForAsset(selectedAsset.id, selectedAsset.type).key)}
                 className="flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-700 text-slate-300 hover:text-sky-300"
+                title="Abrir ficha de ingeniería y visor 3D"
               >
                 <Info className="w-3.5 h-3.5" />
-                Ficha ⓘ
+                <span className="hidden sm:inline">Ficha</span>
               </button>
               <button
                 type="button"
-                onClick={() => removeAsset(selectedAsset.id)}
+                onClick={() => {
+                  removeAsset(selectedAsset.id);
+                  showToast(`Eliminado ${selectedAsset.id}`);
+                }}
                 className="flex items-center gap-1 px-2 py-1 rounded-lg border border-red-500/40 bg-red-950/40 text-red-300 hover:bg-red-900/50"
+                title="Eliminar equipo"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                Eliminar
+                <span className="hidden sm:inline">Eliminar</span>
               </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* Modal: Nueva Instalación */}
-      {newProjOpen && (
+      {/* Mobile Bottom Sheet Catalog Drawer */}
+      {mobileCatalogOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setNewProjOpen(false)}
+          className="lg:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end"
+          onClick={() => setMobileCatalogOpen(false)}
         >
-          <form
-            onSubmit={handleCreateProject}
+          <div
+            className="w-full max-h-[78vh] rounded-t-2xl border-t border-sky-500/30 bg-[#0c121d] flex flex-col overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-sky-500/30 bg-[#0d1422] p-5 shadow-2xl space-y-3.5"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <FolderPlus className="w-4 h-4 text-emerald-400" />
-                Nueva Instalación Frigorífica
-              </h3>
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <div className="text-sm font-bold text-white">Añadir equipo</div>
+                <div className="text-[11px] text-slate-400">
+                  Toca + Añadir o consulta la ficha ⓘ en 3D
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setNewProjOpen(false)}
-                className="p-1 text-slate-400 hover:text-white"
+                onClick={() => setMobileCatalogOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white bg-slate-900"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <div className="space-y-2.5 text-xs">
-              <label className="block">
-                <span className="text-slate-300 font-medium">Nombre de la instalación</span>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej. Plataforma Logística Sur"
-                  value={projName}
-                  onChange={(e) => setProjName(e.target.value)}
-                  className="mt-1 w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-white"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block">
-                  <span className="text-slate-300 font-medium">Cliente</span>
-                  <input
-                    type="text"
-                    placeholder="Ej. FríoLevante S.A."
-                    value={projClient}
-                    onChange={(e) => setProjClient(e.target.value)}
-                    className="mt-1 w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-white"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-slate-300 font-medium">Ubicación</span>
-                  <input
-                    type="text"
-                    placeholder="Ej. Murcia, ES"
-                    value={projLocation}
-                    onChange={(e) => setProjLocation(e.target.value)}
-                    className="mt-1 w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-white"
-                  />
-                </label>
-              </div>
-
-              <label className="block">
-                <span className="text-slate-300 font-medium">Sistema frigorífico</span>
-                <select
-                  value={projSystem}
-                  onChange={(e) => setProjSystem(e.target.value as CoolingSystemType)}
-                  className="mt-1 w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-white"
-                >
-                  {SYSTEM_TYPES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="flex items-center gap-2 pt-1 text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={projEmpty}
-                  onChange={(e) => setProjEmpty(e.target.checked)}
-                  className="rounded border-slate-600"
-                />
-                <span>Empezar con nave vacía (sin equipos ni tuberías demo)</span>
-              </label>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setNewProjOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300 hover:text-white"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
-              >
-                Crear Instalación
-              </button>
-            </div>
-          </form>
+            <div className="flex-1 overflow-y-auto p-3">{catalogList}</div>
+          </div>
         </div>
       )}
     </div>
