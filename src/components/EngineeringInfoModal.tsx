@@ -3,12 +3,14 @@ import { ENGINEERING_GUIDES, type EngineeringGuide } from '../data/engineeringKn
 import type { AssetType } from '../types/scada';
 import { AssetPreview3D } from './AssetPreview3D';
 
-function guideKeyToAssetType(key: string): AssetType | null {
-  if (key.includes('compressor')) return 'compressor';
-  if (key.includes('vessel') || key.includes('separator') || key.includes('receiver')) return 'vessel';
-  if (key.includes('condenser')) return 'condenser';
-  if (key.includes('tunnel')) return 'tunnel';
-  if (key.includes('chamber')) return 'chamber';
+function guideKeyToPreview(key: string): { kind: AssetType; preset?: string } | null {
+  if (key.includes('gas_cooler')) return { kind: 'condenser', preset: 'gas_cooler_co2' };
+  if (key.includes('plate_hx')) return { kind: 'vessel', preset: 'plate_hx' };
+  if (key.includes('compressor')) return { kind: 'compressor' };
+  if (key.includes('vessel') || key.includes('sep') || key.includes('rec')) return { kind: 'vessel' };
+  if (key.includes('condenser')) return { kind: 'condenser' };
+  if (key.includes('tunnel')) return { kind: 'tunnel' };
+  if (key.includes('chamber')) return { kind: 'chamber' };
   return null;
 }
 
@@ -26,7 +28,7 @@ export function EngineeringInfoModal({
     ENGINEERING_GUIDES[guideKey] ?? ENGINEERING_GUIDES.compressor_nh3;
 
   const allGuides = Object.values(ENGINEERING_GUIDES);
-  const previewKind = guideKeyToAssetType(guide.key);
+  const preview = guideKeyToPreview(guide.key);
 
   return (
     <div
@@ -92,7 +94,13 @@ export function EngineeringInfoModal({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {previewKind && <AssetPreview3D kind={previewKind} heightClass="h-48" />}
+          {preview && (
+            <AssetPreview3D
+              kind={preview.kind}
+              catalogPreset={preview.preset}
+              heightClass="h-48"
+            />
+          )}
 
           {/* Function + Studio Decision Criterion */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
