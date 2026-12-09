@@ -56,26 +56,29 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [tickSimulation]);
 
-  const cam01 = assets.find((a) => a.id === 'CAM-01');
-  const doorAlarm = cam01 && cam01.type === 'chamber' && cam01.doorOpen;
+  const openDoorChamber = assets.find(
+    (a): a is Extract<typeof a, { type: 'chamber' | 'tunnel' }> =>
+      (a.type === 'chamber' || a.type === 'tunnel') && a.doorOpen
+  );
+  const warnCondenser = assets.find((a) => a.type === 'condenser' && a.status !== 'ok');
   const activeBanner =
     nh3Ppm > 15
       ? {
           sev: 'error' as const,
           title: `FUGA NH₃ DETECTADA (${nh3Ppm.toFixed(0)} ppm)`,
-          desc: 'COMP-01 enclavado · Extracción de emergencia activa'
+          desc: 'Compresor enclavado por seguridad · Extracción de emergencia activa'
         }
-      : doorAlarm
+      : openDoorChamber
         ? {
             sev: 'warn' as const,
-            title: 'PUERTA ABIERTA · CAM-01',
-            desc: `Infiltración térmica (${cam01.temp.toFixed(1)} °C)`
+            title: `PUERTA ABIERTA · ${openDoorChamber.id}`,
+            desc: `Infiltración térmica activa (${openDoorChamber.temp.toFixed(1)} °C · Consigna ${openDoorChamber.setpoint.toFixed(1)} °C)`
           }
         : highPressureBar > 14.5
           ? {
               sev: 'warn' as const,
               title: `ALTA PRESIÓN CONDENSACIÓN (${highPressureBar.toFixed(1)} bar)`,
-              desc: 'Posible ensuciamiento en COND-01'
+              desc: `Posible ensuciamiento o falta de ventilación en ${warnCondenser?.id ?? 'condensación'}`
             }
           : null;
 
@@ -198,7 +201,9 @@ export default function App() {
                   <span className="flex items-center gap-1 whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                     <span className="text-slate-400">COP</span>
-                    <strong className="text-emerald-400">{cop.toFixed(2)}</strong>
+                    <strong className={cop > 0 ? 'text-emerald-400' : 'text-slate-400'}>
+                      {cop > 0 ? cop.toFixed(2) : '—'}
+                    </strong>
                   </span>
                   <span className="h-3 w-px bg-slate-700" />
                   <span className="flex items-center gap-1 whitespace-nowrap">
@@ -264,7 +269,9 @@ export default function App() {
                   <span className="flex items-center gap-1 whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                     <span className="text-slate-400">COP</span>
-                    <strong className="text-emerald-400">{cop.toFixed(2)}</strong>
+                    <strong className={cop > 0 ? 'text-emerald-400' : 'text-slate-400'}>
+                      {cop > 0 ? cop.toFixed(2) : '—'}
+                    </strong>
                   </span>
                   <span className="h-3 w-px bg-slate-700" />
                   <span className="flex items-center gap-1 whitespace-nowrap">

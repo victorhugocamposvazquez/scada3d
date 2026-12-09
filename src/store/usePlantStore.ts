@@ -494,6 +494,19 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
       });
     };
 
+    const primaryChamber =
+      state.assets.find((a) => a.id === 'CAM-01' && a.type === 'chamber') ??
+      state.assets.find((a) => a.type === 'chamber' || a.type === 'tunnel');
+    const primaryCondenser =
+      state.assets.find((a) => a.id === 'COND-01' && a.type === 'condenser') ??
+      state.assets.find((a) => a.type === 'condenser');
+    const primaryComp =
+      state.assets.find((a) => a.id === 'COMP-01' && a.type === 'compressor') ??
+      state.assets.find((a) => a.type === 'compressor');
+    const primaryVessel =
+      state.assets.find((a) => a.id === 'SEP-01' && a.type === 'vessel') ??
+      state.assets.find((a) => a.type === 'vessel');
+
     const nextAssets: PlantAsset[] = state.assets.map((a) => {
       if (scenario === 'optimal') {
         if (a.type === 'chamber' || a.type === 'tunnel') {
@@ -503,23 +516,28 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
           return { ...a, foulingPct: 7, fanVfd: 64, running: true, status: 'ok' };
         }
         if (a.type === 'compressor') {
-          return { ...a, running: true, vfd: a.id === 'COMP-01' ? 72 : a.id === 'COMP-02' ? 64 : 58, status: 'ok' };
+          return {
+            ...a,
+            running: true,
+            vfd: a.id === 'COMP-01' ? 72 : a.id === 'COMP-02' ? 64 : 58,
+            status: 'ok'
+          };
         }
         return { ...a, status: 'ok' };
       }
 
       if (scenario === 'door_open') {
-        if (a.id === 'CAM-01' && a.type === 'chamber') {
-          return { ...a, doorOpen: true, temp: -17.4, status: 'warn' };
+        if (primaryChamber && a.id === primaryChamber.id && (a.type === 'chamber' || a.type === 'tunnel')) {
+          return { ...a, doorOpen: true, temp: Number((a.setpoint + 4.6).toFixed(1)), status: 'warn' };
         }
-        if (a.id === 'COMP-01' && a.type === 'compressor') {
+        if (primaryComp && a.id === primaryComp.id && a.type === 'compressor') {
           return { ...a, vfd: 94, running: true, status: 'ok' };
         }
         return a;
       }
 
       if (scenario === 'high_head') {
-        if (a.id === 'COND-01' && a.type === 'condenser') {
+        if (primaryCondenser && a.id === primaryCondenser.id && a.type === 'condenser') {
           return { ...a, foulingPct: 48, fanVfd: 100, outletTemp: 39.2, status: 'warn' };
         }
         if (a.type === 'compressor' && a.id !== 'COMP-03') {
@@ -529,32 +547,44 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
       }
 
       // nh3_leak
-      if (a.id === 'COMP-01' && a.type === 'compressor') {
+      if (primaryComp && a.id === primaryComp.id && a.type === 'compressor') {
         return { ...a, status: 'error', running: false, vfd: 0 };
       }
-      if (a.id === 'SEP-01' && a.type === 'vessel') {
+      if (primaryVessel && a.id === primaryVessel.id && a.type === 'vessel') {
         return { ...a, status: 'warn' };
       }
       return a;
     });
 
     if (scenario === 'optimal') {
-      pushEvt('info', 'COMP-01', 'Restaurado modo Operación Nominal IA. Parámetros estables.');
+      pushEvt('info', primaryComp?.id ?? 'PLANTA', 'Restaurado modo Operación Nominal. Parámetros estables.');
     } else if (scenario === 'door_open') {
-      pushEvt('warn', 'CAM-01', 'Puerta corredera abierta > 4 min. Infiltración térmica detectada.');
+      pushEvt(
+        'warn',
+        primaryChamber?.id ?? 'CAM-01',
+        'Puerta corredera abierta > 4 min. Infiltración térmica detectada.'
+      );
     } else if (scenario === 'high_head') {
-      pushEvt('warn', 'COND-01', 'Alta presión de condensación (15.8 bar). Posible ensuciamiento en haz tubular.');
+      pushEvt(
+        'warn',
+        primaryCondenser?.id ?? 'COND-01',
+        'Alta presión de condensación (15.8 bar). Posible ensuciamiento en haz tubular.'
+      );
     } else if (scenario === 'nh3_leak') {
-      pushEvt('error', 'COMP-01', 'ALARMA CRÍTICA: Sensor NH₃ Sala de Máquinas en 38 ppm. Enclavamiento de paro y extracción.');
+      pushEvt(
+        'error',
+        primaryComp?.id ?? 'COMP-01',
+        'ALARMA CRÍTICA: Sensor NH₃ Sala de Máquinas en 38 ppm. Enclavamiento de paro y extracción.'
+      );
     }
 
     const focusId =
       scenario === 'door_open'
-        ? 'CAM-01'
+        ? primaryChamber?.id ?? null
         : scenario === 'high_head'
-          ? 'COND-01'
+          ? primaryCondenser?.id ?? null
           : scenario === 'nh3_leak'
-            ? 'COMP-01'
+            ? primaryComp?.id ?? null
             : null;
 
     set({
@@ -960,32 +990,72 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
     const simTime = s.simTime + dt;
     const wave = Math.sin(simTime * 0.7);
 
-    const targetHighBar =
-      s.scenario === 'high_head'
-        ? 15.8 + wave * 0.25
-        : s.scenario === 'door_open'
-          ? 12.6 + wave * 0.18
-          : 11.4 + wave * 0.14;
+    // 1) Condenser heat-rejection state drives condensing head pressure realistically
+    const condensers = s.assets.filter((a): a is CondenserAsset => a.type === 'condenser');
+    const avgFanPct =
+      condensers.length > 0
+        ? condensers.reduce((acc, cd) => acc + (cd.running ? cd.fanVfd : 0), 0) / condensers.length
+        : 65;
+    const avgFouling =
+      condensers.length > 0
+        ? condensers.reduce((acc, cd) => acc + cd.foulingPct, 0) / condensers.length
+        : 7;
 
+    const anyDoorOpen = s.assets.some(
+      (a) => (a.type === 'chamber' || a.type === 'tunnel') && a.doorOpen
+    );
+
+    const baseHeadBar =
+      11.4 +
+      (64 - avgFanPct) * 0.048 + // dropping fan VFD raises head pressure realistically
+      Math.max(0, avgFouling - 8) * 0.095 + // tube fouling raises condensing pressure
+      (anyDoorOpen ? 0.9 : 0) +
+      (s.scenario === 'high_head' ? 2.1 : 0);
+
+    const targetHighBar = Math.max(9.2, Math.min(18.5, baseHeadBar + wave * 0.14));
     const highPressureBar = s.highPressureBar + (targetHighBar - s.highPressureBar) * Math.min(1, dt * 1.4);
     const lowPressureBar = 1.85 + Math.cos(simTime * 0.5) * 0.04;
     const nh3Ppm =
       s.scenario === 'nh3_leak' ? 36 + Math.sin(simTime * 2.2) * 4.5 : Math.max(0, s.nh3Ppm - dt * 10);
 
-    let totalKw = 14.5; // auxiliaries & pumps
+    const runningComps = s.assets.filter(
+      (a): a is CompressorAsset => a.type === 'compressor' && a.running && a.vfd > 0
+    );
+    const hasCooling = runningComps.length > 0;
+
+    // 2) Condensing penalty (~2.8% COP loss per °C above nominal 29 °C / ~11.4 bar)
+    const headPenaltyRatio = 1 + Math.max(0, highPressureBar - 11.4) * 0.065;
+    let totalKw = hasCooling ? 12.5 : 3.2; // auxiliaries & controls
+    let coolingCapacityKw = 0;
 
     const nextAssets: PlantAsset[] = s.assets.map((a) => {
       if (a.type === 'compressor') {
         const c = a as CompressorAsset;
-        const baseMax = c.id === 'COMP-03' ? 76 : 112;
-        const headPenalty = c.id === 'COMP-03' ? 1 : 1 + Math.max(0, highPressureBar - 11.4) * 0.048;
-        const kw = c.running ? (baseMax * (0.24 + 0.76 * (c.vfd / 100))) * headPenalty : 0.4;
+        const isCo2LowStage =
+          c.id === 'COMP-03' ||
+          c.refrigerant.includes('CO₂') ||
+          c.refrigerant.includes('744');
+        const baseMax = isCo2LowStage ? 74 : 110;
+        const headMult = isCo2LowStage ? 1 : 1 + Math.max(0, highPressureBar - 11.4) * 0.052;
+        const kw = c.running ? baseMax * (0.22 + 0.78 * (c.vfd / 100)) * headMult : 0.3;
         totalKw += kw;
-        const dBar = c.id === 'COMP-03' ? 4.8 + wave * 0.08 : highPressureBar;
-        const dTemp = c.running ? (c.id === 'COMP-03' ? 61 : 72) + (dBar - 11) * 3.1 + (c.vfd - 60) * 0.14 : 26;
-        const oilTemp = c.running ? 46 + (c.vfd / 100) * 4.5 : 25;
+
+        if (c.running) {
+          // Authentic industrial screw COP at nominal (-24°C / +29°C) ≈ 4.15–4.35, drops with head pressure
+          const nominalCompCop = isCo2LowStage ? 3.55 : 4.45;
+          const vfdEff = 0.94 + Math.sin(Math.min(1, c.vfd / 100) * Math.PI) * 0.08;
+          coolingCapacityKw += (kw / headPenaltyRatio) * nominalCompCop * vfdEff;
+        }
+
+        const dBar = isCo2LowStage ? 4.8 + wave * 0.08 : highPressureBar;
+        const dTemp = c.running
+          ? isCo2LowStage
+            ? 58 + (c.vfd - 55) * 0.14
+            : 72 + (dBar - 11.4) * 3.8 + (c.vfd - 60) * 0.14
+          : 25;
+        const oilTemp = c.running ? 46 + (c.vfd / 100) * 4.5 : 24;
         const nextStatus =
-          s.scenario === 'nh3_leak' && c.id === 'COMP-01'
+          s.scenario === 'nh3_leak' && c.status === 'error'
             ? 'error'
             : dBar > 14.5
               ? 'warn'
@@ -993,7 +1063,7 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
         return {
           ...c,
           powerKw: Number(kw.toFixed(1)),
-          suctionBar: Number((c.id === 'COMP-03' ? 1.12 : lowPressureBar).toFixed(2)),
+          suctionBar: Number((isCo2LowStage ? 1.12 : lowPressureBar).toFixed(2)),
           dischargeBar: Number(dBar.toFixed(2)),
           dischargeTemp: Number(dTemp.toFixed(1)),
           oilTemp: Number(oilTemp.toFixed(1)),
@@ -1004,11 +1074,12 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
 
       if (a.type === 'condenser') {
         const cd = a as CondenserAsset;
-        const fanKw = cd.running ? 11 * Math.pow(cd.fanVfd / 100, 2.2) : 0;
+        const fanKw = cd.running ? 10.5 * Math.pow(cd.fanVfd / 100, 2.3) : 0;
         totalKw += fanKw;
-        const targetOut = s.ambientTemp + 3.8 + cd.foulingPct * 0.22 - (cd.fanVfd - 60) * 0.035;
+        const fanDelta = cd.running ? (60 - cd.fanVfd) * 0.065 : 8.5;
+        const targetOut = s.ambientTemp + 3.6 + cd.foulingPct * 0.2 + fanDelta;
         const outletTemp = cd.outletTemp + (targetOut - cd.outletTemp) * Math.min(1, dt * 0.9);
-        const status = cd.foulingPct > 30 || outletTemp > 36 ? 'warn' : 'ok';
+        const status = cd.foulingPct > 30 || outletTemp > 36 || !cd.running ? 'warn' : 'ok';
         return {
           ...cd,
           outletTemp: Number(outletTemp.toFixed(1)),
@@ -1020,14 +1091,15 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
 
       if (a.type === 'vessel') {
         const v = a as VesselAsset;
-        const drift = Math.sin(simTime * 0.4 + (v.id === 'SEP-01' ? 0 : 1.7)) * 1.1;
-        const lvl = Math.max(15, Math.min(88, (v.id === 'SEP-01' ? 64 : 52) + drift));
-        const pBar = v.id === 'SEP-01' ? lowPressureBar : highPressureBar;
+        const isSep = v.id.startsWith('SEP');
+        const drift = Math.sin(simTime * 0.4 + (isSep ? 0 : 1.7)) * 1.1;
+        const lvl = Math.max(15, Math.min(88, (isSep ? 64 : 52) + drift));
+        const pBar = isSep ? lowPressureBar : highPressureBar;
         return {
           ...v,
           levelPct: Number(lvl.toFixed(1)),
           pressureBar: Number(pBar.toFixed(2)),
-          status: s.scenario === 'nh3_leak' && v.id === 'SEP-01' ? 'warn' : 'ok',
+          status: s.scenario === 'nh3_leak' && isSep ? 'warn' : 'ok',
           history: [...v.history.slice(1), Number(lvl.toFixed(1))]
         };
       }
@@ -1037,8 +1109,10 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
         ? ch.setpoint + 7.2
         : ch.defrost
           ? ch.setpoint + 5.5
-          : ch.setpoint + Math.sin(simTime * 0.35 + ch.pos[0]) * 0.25;
-      const temp = ch.temp + (targetTemp - ch.temp) * Math.min(1, dt * 0.25);
+          : !hasCooling || ch.controlMode === 'loto'
+            ? Math.min(14, ch.temp + 0.35) // gentle thermal drift warmer if plant is off / LOTO
+            : ch.setpoint + Math.sin(simTime * 0.35 + ch.pos[0]) * 0.22;
+      const temp = ch.temp + (targetTemp - ch.temp) * Math.min(1, dt * 0.28);
       const status = ch.doorOpen || temp > ch.setpoint + 2.5 ? 'warn' : 'ok';
       return {
         ...ch,
@@ -1048,8 +1122,8 @@ export const usePlantStore = create<PlantStoreState>((set, get) => ({
       };
     });
 
-    const coolingCapacityKw = 768 - (s.scenario === 'door_open' ? 25 : 0);
-    const cop = Math.max(2.1, Math.min(5.2, coolingCapacityKw / Math.max(80, totalKw)));
+    const rawCop = hasCooling ? coolingCapacityKw / Math.max(10, totalKw) : 0;
+    const cop = hasCooling ? Math.max(1.8, Math.min(5.0, rawCop)) : 0;
 
     set({
       simTime,
