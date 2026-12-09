@@ -128,6 +128,90 @@ function getStraightMeta(pts: [number, number, number][]): StraightMeta[] {
   return out;
 }
 
+/**
+ * Computes a world-space 3D pipe nozzle point for any equipment asset,
+ * respecting its exact dimensions and Y-rotation so Constructor pipes
+ * connect cleanly to side/rear headers and NEVER pierce condenser fans or roofs.
+ */
+function getEquipmentNozzle(
+  asset: {
+    type: string;
+    pos: [number, number, number];
+    size: [number, number, number];
+    rotationY?: number;
+    catalogPreset?: string;
+  },
+  kind: PipeKind,
+  role: 'from' | 'to',
+  slotOffset: number
+): { nozzle: [number, number, number]; stub: [number, number, number] } {
+  const [ax, ay, az] = asset.pos;
+  const [sx, sy, sz] = asset.size;
+  const rot = asset.rotationY ?? 0;
+
+  // Local nozzle point [lx, ly, lz] and outward stub point [sx2, sy2, sz2]
+  let lx = 0;
+  let ly = 1.25;
+  let lz = 0;
+  let ox = 0;
+  let oz = 0;
+
+  if (asset.type === 'condenser') {
+    // Connect to rear/side coil headers — 100% clear of the top Venturi spinning fans!
+    const isHot = kind === 'hot' || role === 'to';
+    lx = Math.max(-sx * 0.32, Math.min(sx * 0.32, slotOffset));
+    ly = isHot ? 2.1 : 1.15;
+    lz = isHot ? -sz / 2 - 0.14 : sz / 2 + 0.14;
+    oz = isHot ? -0.45 : 0.45;
+  } else if (asset.type === 'compressor') {
+    // Discharge rises from rear/top separator nozzle; suction enters side manifold
+    if (kind === 'hot' || role === 'from') {
+      lx = sx * 0.24 + slotOffset * 0.4;
+      ly = 1.38;
+      lz = -sz * 0.32;
+      oz = -0.35;
+    } else {
+      lx = -sx * 0.28 + slotOffset * 0.4;
+      ly = 1.12;
+      lz = sz * 0.32;
+      oz = 0.35;
+    }
+  } else if (asset.type === 'vessel') {
+    const isTop = kind === 'suction' || kind === 'hot';
+    lx = role === 'from' ? sx * 0.44 : -sx * 0.44;
+    ly = isTop ? Math.min(2.45, sy * 0.78) : 1.25;
+    lz = Math.max(-sz * 0.32, Math.min(sz * 0.32, slotOffset));
+    ox = role === 'from' ? 0.38 : -0.38;
+  } else {
+    // Cold rooms, blast tunnels, loading docks: exterior rear evaporator valve-station manifold
+    lx = Math.max(-sx * 0.35, Math.min(sx * 0.35, slotOffset));
+    ly = kind === 'suction' ? Math.min(3.15, sy - 0.35) : Math.min(2.75, sy - 0.65);
+    lz = -sz / 2 - 0.14;
+    oz = -0.45;
+  }
+
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const toWorld = (x: number, y: number, z: number): [number, number, number] => [
+    Number((ax + x * cos + z * sin).toFixed(3)),
+    Number((ay + y).toFixed(3)),
+    Number((az - x * sin + z * cos).toFixed(3))
+  ];
+
+  return {
+    nozzle: toWorld(lx, ly, lz),
+    stub: toWorld(lx + ox, ly, lz + oz)
+  };
+}
+
+function customPipeSpec(kind: PipeKind, idx: number): { radius: number; speed: number; rackY: number } {
+  const tier = (idx % 3) * 0.2;
+  if (kind === 'suction') return { radius: 0.13, speed: 1.15, rackY: 4.25 + tier };
+  if (kind === 'hot') return { radius: 0.112, speed: 1.4, rackY: 3.95 + tier };
+  if (kind === 'cold') return { radius: 0.115, speed: 1.25, rackY: 3.72 + tier };
+  return { radius: 0.095, speed: 1.0, rackY: 3.5 + tier };
+}
+
 export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: number }) {
   const tex = useMemo(() => getIndustrialTextures(), []);
   const assets = usePlantStore((s) => s.assets);
@@ -138,25 +222,56 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
   const rMult = lens === 'flow' ? 1.1 : 1.0;
 
   const builtPipes = useMemo(() => {
+    // Track how many pipes attach to each equipment so nozzles stagger cleanly along headers
+    const slotCounts = new Map<string, number>();
+    const nextSlotOffset = (assetId: string) => {
+      const n = slotCounts.get(assetId) ?? 0;
+      slotCounts.set(assetId, n + 1);
+      if (n === 0) return 0;
+      const side = n % 2 === 1 ? 1 : -1;
+      const step = Math.ceil(n / 2);
+      return side * step * 0.36;
+    };
+
     const dynamicRoutes: PipeRoute3D[] = customPipes
       .map((cp, idx) => {
         const from = assets.find((a) => a.id === cp.fromId);
         const to = assets.find((a) => a.id === cp.toId);
         if (!from || !to) return null;
-        const [fx, fy, fz] = from.pos;
-        const [tx, ty, tz] = to.pos;
-        const rackY = 3.25 + (idx % 3) * 0.25;
+
+        const spec = customPipeSpec(cp.kind, idx);
+        const fromPort = getEquipmentNozzle(from, cp.kind, 'from', nextSlotOffset(from.id));
+        const toPort = getEquipmentNozzle(to, cp.kind, 'to', nextSlotOffset(to.id));
+
+        const [fx, fy, fz] = fromPort.nozzle;
+        const [fsx, , fsz] = fromPort.stub;
+        const [tx, ty, tz] = toPort.nozzle;
+        const [tsx, , tsz] = toPort.stub;
+
+        // Low-level direct liquid header when connecting condenser <-> vessel without crossing tall chambers
+        const lowDirect =
+          cp.kind === 'liquid' &&
+          (from.type === 'condenser' || from.type === 'vessel') &&
+          (to.type === 'condenser' || to.type === 'vessel');
+        const rackY = lowDirect ? 1.35 + (idx % 2) * 0.22 : spec.rackY;
+        const midX = Number(((fsx + tsx) / 2).toFixed(3));
+
+        // Orthogonal industrial pipe-rack trajectory matching the 2D Constructor elbow layout
         const rawPts: [number, number, number][] = [
-          [fx, fy + Math.min(1.6, from.size[1] * 0.72), fz],
-          [fx, rackY, fz],
-          [tx, rackY, fz],
-          [tx, rackY, tz],
-          [tx, ty + Math.min(1.6, to.size[1] * 0.72), tz]
+          [fx, fy, fz],
+          [fsx, fy, fsz],
+          [fsx, rackY, fsz],
+          [midX, rackY, fsz],
+          [midX, rackY, tsz],
+          [tsx, rackY, tsz],
+          [tsx, ty, tsz],
+          [tx, ty, tz]
         ];
+
         const pts: [number, number, number][] = [];
         for (const p of rawPts) {
           const prev = pts[pts.length - 1];
-          if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) > 0.12) {
+          if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) > 0.16) {
             pts.push(p);
           }
         }
@@ -164,8 +279,8 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
         return {
           id: cp.id,
           kind: cp.kind,
-          speed: 1.0,
-          radius: 0.085,
+          speed: spec.speed,
+          radius: spec.radius,
           points: pts
         };
       })
@@ -173,8 +288,8 @@ export function PipingNetwork({ lens, activity }: { lens: Lens3D; activity: numb
 
     const baseRoutes = isDemo ? PIPES_3D : [];
     return [...baseRoutes, ...dynamicRoutes].map((pipe) => {
-      const curve = createRoundedPipeCurve(pipe.points, 0.3);
-      const tubeGeo = new THREE.TubeGeometry(curve, 72, pipe.radius * rMult, 16, false);
+      const curve = createRoundedPipeCurve(pipe.points, 0.28);
+      const tubeGeo = new THREE.TubeGeometry(curve, 84, pipe.radius * rMult, 16, false);
       const straights = getStraightMeta(pipe.points);
       return { pipe, tubeGeo, straights };
     });

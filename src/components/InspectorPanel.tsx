@@ -581,7 +581,7 @@ export function InspectorPanel() {
                 </div>
                 <div className="rounded-xl bg-slate-900/70 border border-slate-700/50 p-3 space-y-2.5">
                   <div className="flex justify-between text-xs">
-                    <span className="text-slate-300">Consigna (Setpoint)</span>
+                    <span className="text-slate-300">Consigna de temperatura</span>
                     <span className="font-mono font-semibold text-sky-300">
                       {ch.setpoint.toFixed(1)} °C
                     </span>
